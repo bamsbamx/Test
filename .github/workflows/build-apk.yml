@@ -22,7 +22,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: false
+          # Caching is handled explicitly by the actions/cache steps below
+          cache-disabled: true
+
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts', '**/*.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Run tests
         run: ./gradlew :composeApp:jvmTest --no-daemon --stacktrace
