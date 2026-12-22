@@ -1,5 +1,7 @@
 package com.trailbook
 
+import androidx.compose.ui.geometry.Offset
+import com.trailbook.app.ui.streetview.toComposeMatrix
 import com.trailbook.core.geo.GeoMath
 import com.trailbook.core.geo.GeoPoint
 import com.trailbook.core.streetview.Camera3D
@@ -13,6 +15,7 @@ import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.affineFromCorners
 import com.trailbook.core.streetview.cardinalDirection
 import com.trailbook.core.streetview.gradedAxis
+import com.trailbook.core.streetview.gradedAxisBounded
 import com.trailbook.core.streetview.globalPixelAt
 import com.trailbook.core.streetview.imageryZoomForDistance
 import com.trailbook.core.streetview.normalizeDegrees
@@ -206,6 +209,19 @@ class StreetViewTest {
     }
 
     @Test
+    fun gradedAxisBoundedCapsVertexCountAndKeepsNearDetail() {
+        for (span in listOf(100.0, 500.0, 2000.0, 5000.0)) {
+            val axis = gradedAxisBounded(span, 1.5)
+            assertTrue(axis.size <= 49, "span $span produced ${axis.size} vertices")
+            assertEquals(-span, axis.first(), 0.001)
+            assertEquals(span, axis.last(), 0.001)
+            assertEquals(1, axis.size % 2)
+            val center = axis.size / 2
+            assertEquals(1.5, axis[center + 1] - axis[center], 0.001)
+        }
+    }
+
+    @Test
     fun gradedGridLatLonMatchesLocalCoordinates() {
         val origin = GeoPoint(47.0, 8.0)
         val axis = gradedAxis(100.0, 2.0, 1.5)
@@ -293,6 +309,60 @@ class StreetViewTest {
         val origin = globalPixelAt(GeoPoint(0.0, 0.0), 1, 256)
         assertEquals(256.0, origin.x, 0.001)
         assertEquals(256.0, origin.y, 0.001)
+    }
+
+    @Test
+    fun painterTransformMapsSourceCornersToProjectedCorners() {
+        val origin = GeoPoint(47.0, 8.0)
+        val grid = TerrainGrid(origin, 5, 5, 100.0, FloatArray(25) { 100f })
+        val camera = Camera3D(eye = Vec3(0.0, 0.0, 500.0), yawDeg = 30.0, pitchDeg = -40.0, fovYDeg = 60.0)
+        val zoom = 14
+        val tileSize = 256
+        val scene = StreetViewRenderer.buildScene(grid, camera, 800.0, 600.0, 1.0)
+        assertTrue(scene.isNotEmpty())
+        for (cell in scene) {
+            val geo = listOf(
+                grid.latLonAt(cell.column, cell.row),
+                grid.latLonAt(cell.column2, cell.row),
+                grid.latLonAt(cell.column2, cell.row2),
+                grid.latLonAt(cell.column, cell.row2),
+            )
+            val global = geo.map { globalPixelAt(it, zoom, tileSize) }
+            val originX = floor(global[0].x / tileSize).toInt() * tileSize.toDouble()
+            val originY = floor(global[0].y / tileSize).toInt() * tileSize.toDouble()
+            val srcNW = Point2((global[0].x - originX).toFloat(), (global[0].y - originY).toFloat())
+            val srcNE = Point2((global[1].x - originX).toFloat(), (global[1].y - originY).toFloat())
+            val srcSW = Point2((global[3].x - originX).toFloat(), (global[3].y - originY).toFloat())
+            val dstNW = Point2(cell.corners[0].x.toFloat(), cell.corners[0].y.toFloat())
+            val dstNE = Point2(cell.corners[1].x.toFloat(), cell.corners[1].y.toFloat())
+            val dstSW = Point2(cell.corners[3].x.toFloat(), cell.corners[3].y.toFloat())
+            val affine = affineFromCorners(srcNW, srcNE, srcSW, dstNW, dstNE, dstSW)!!
+            assertEquals(dstNW.x, affine.mapX(srcNW.x, srcNW.y), 0.5f)
+            assertEquals(dstNW.y, affine.mapY(srcNW.x, srcNW.y), 0.5f)
+            assertEquals(dstNE.x, affine.mapX(srcNE.x, srcNE.y), 0.5f)
+            assertEquals(dstNE.y, affine.mapY(srcNE.x, srcNE.y), 0.5f)
+            assertEquals(dstSW.x, affine.mapX(srcSW.x, srcSW.y), 0.5f)
+            assertEquals(dstSW.y, affine.mapY(srcSW.x, srcSW.y), 0.5f)
+            val mapped = affine.toComposeMatrix().map(Offset(srcNE.x, srcNE.y))
+            assertEquals(affine.mapX(srcNE.x, srcNE.y), mapped.x, 0.01f)
+            assertEquals(affine.mapY(srcNE.x, srcNE.y), mapped.y, 0.01f)
+        }
+    }
+
+    @Test
+    fun sceneSkipsCellsWithUnloadedHeights() {
+        val camera = Camera3D(eye = Vec3(0.0, 0.0, 101.7), yawDeg = 0.0, pitchDeg = -90.0, fovYDeg = 60.0)
+        val allLoaded = TerrainGrid(GeoPoint(47.0, 8.0), 3, 3, 10.0, FloatArray(9) { 100f })
+        assertEquals(4, StreetViewRenderer.buildScene(allLoaded, camera, 800.0, 600.0, 1.0).size)
+        val centerMissing = TerrainGrid(
+            GeoPoint(47.0, 8.0), 3, 3, 10.0,
+            floatArrayOf(100f, 100f, 100f, 100f, Float.NaN, 100f, 100f, 100f, 100f),
+        )
+        assertTrue(StreetViewRenderer.buildScene(centerMissing, camera, 800.0, 600.0, 1.0).isEmpty())
+        val heights = FloatArray(25) { 100f }
+        heights[2 * 5 + 2] = Float.NaN
+        val partial = TerrainGrid(GeoPoint(47.0, 8.0), 5, 5, 10.0, heights)
+        assertEquals(12, StreetViewRenderer.buildScene(partial, camera, 800.0, 600.0, 1.0).size)
     }
 
     @Test

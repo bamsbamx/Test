@@ -3,7 +3,6 @@ package com.trailbook.app.ui.streetview
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -119,15 +118,7 @@ class StreetViewPainter(
             val srcY = floor(iy0 - originY).toInt().coerceIn(0, tile.bitmap.height - 1)
             val srcW = (ix1 - ix0).toInt().coerceAtLeast(1).coerceIn(1, tile.bitmap.width - srcX)
             val srcH = (iy1 - iy0).toInt().coerceAtLeast(1).coerceIn(1, tile.bitmap.height - srcY)
-            val matrix = Matrix(FloatArray(16))
-            matrix[0, 0] = affine.a
-            matrix[1, 0] = affine.b
-            matrix[3, 0] = affine.tx
-            matrix[0, 1] = affine.d
-            matrix[1, 1] = affine.e
-            matrix[3, 1] = affine.ty
-            matrix[2, 2] = 1f
-            matrix[3, 3] = 1f
+            val matrix = affine.toComposeMatrix()
             withTransform({
                 clipPath(path)
                 transform(matrix)

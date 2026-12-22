@@ -61,7 +61,6 @@ fun StreetViewScreen(
     val exaggeration = settings.streetViewExaggeration.coerceIn(0.2f, 3.0f)
     var camera by remember(latitude, longitude) { mutableStateOf(Camera3D(pitchDeg = -8.0)) }
     var data by remember(latitude, longitude) { mutableStateOf<StreetViewData?>(null) }
-    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -71,26 +70,30 @@ fun StreetViewScreen(
     var loadedDistance by remember { mutableStateOf(settings.streetViewRenderDistanceMeters) }
 
     LaunchedEffect(latitude, longitude, imagery.id, terrain.id, loadedDistance, reloadTick) {
-        loading = true
         error = null
         data = null
         try {
-            data = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 StreetViewLoader(
                     container.httpTransport,
                     container.fileSystem,
                     container.dataDir + "/streetview-tiles",
                     container.elevationService,
-                ).load(GeoPoint(latitude, longitude), imagery, terrain, halfSpanMeters = loadedDistance.toDouble())
+                ).load(
+                    GeoPoint(latitude, longitude),
+                    imagery,
+                    terrain,
+                    halfSpanMeters = loadedDistance.toDouble(),
+                    onData = { newData -> scope.launch { data = newData } },
+                )
             }
         } catch (e: Exception) {
             error = e.message ?: "3D view failed to load"
         }
-        loading = false
     }
 
     val loaded = data
-    val baseElevation = loaded?.grid?.centerHeightMeters() ?: 0.0
+    val baseElevation = loaded?.grid?.centerHeightMeters()?.takeIf { !it.isNaN() } ?: 0.0
     val eyeHeight = settings.streetViewEyeHeightMeters.coerceIn(0.5f, 100.0f).toDouble()
     val renderCamera = camera.copy(
         eye = Vec3(0.0, 0.0, baseElevation + eyeHeight)
@@ -143,7 +146,15 @@ fun StreetViewScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                } else if (loading) {
+                } else if (error != null) {
+                    Column(
+                        Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(error!!, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { reloadTick += 1 }) { Text("Retry") }
+                    }
+                } else {
                     Column(
                         Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -155,14 +166,13 @@ fun StreetViewScreen(
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
-                } else {
-                    Column(
-                        Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(error ?: "3D view unavailable", style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { reloadTick += 1 }) { Text("Retry") }
-                    }
+                }
+                if (loaded != null && !loaded.complete) {
+                    Text(
+                        "Loading nearest terrain and imagery…",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                    )
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -234,6 +244,11 @@ fun StreetViewScreen(
                         add(loadedData.imageryAttribution)
                         add(loadedData.terrainAttribution)
                         if (loadedData.elevationFallbackUsed) add("Elevation: Open-Meteo fallback")
+                        if (!loadedData.complete) {
+                            add("Loading ${loadedData.imageryTiles.size}/${loadedData.imageryTilesExpected} imagery tiles")
+                        } else if (loadedData.imageryTiles.size < loadedData.imageryTilesExpected) {
+                            add("Imagery incomplete: ${loadedData.imageryTiles.size}/${loadedData.imageryTilesExpected} tiles")
+                        }
                         if (loadedData.imageryTiles.isEmpty()) add("Imagery unavailable: elevation tint used")
                     }.joinToString(" · ")
                     Text(attribution, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))

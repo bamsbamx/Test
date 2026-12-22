@@ -4,20 +4,27 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import com.trailbook.core.elevation.ElevationService
 import com.trailbook.core.geo.GeoPoint
+import com.trailbook.core.geo.TileMath
 import com.trailbook.core.net.HttpRequest
 import com.trailbook.core.net.HttpTransport
 import com.trailbook.core.streetview.StreetViewImagery
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.TerrainGrid
-import com.trailbook.core.streetview.gradedAxis
+import com.trailbook.core.streetview.gradedAxisBounded
 import com.trailbook.core.streetview.imageryZoomForDistance
 import com.trailbook.core.streetview.streetViewTileUrl
 import com.trailbook.core.streetview.terrainZoomForDistance
 import com.trailbook.core.streetview.tileSample
-import com.trailbook.core.streetview.tileSample
 import com.trailbook.platform.AppFileSystem
 import com.trailbook.platform.ImageCodec
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class StreetViewUnavailableException(message: String) : Exception(message)
 
@@ -32,10 +39,35 @@ class ImageryTile(
 class StreetViewData(
     val grid: TerrainGrid,
     val imageryTiles: List<ImageryTile>,
+    val imageryTilesExpected: Int,
     val imageryAttribution: String,
     val terrainAttribution: String,
     val elevationFallbackUsed: Boolean,
+    val complete: Boolean,
 )
+
+private sealed interface LoadTask {
+    val distance: Double
+}
+
+private data class TerrainTask(
+    override val distance: Double,
+    val tx: Int,
+    val ty: Int,
+    val samples: List<Triple<Int, Int, Int>>,
+) : LoadTask
+
+private data class ImageryTask(
+    override val distance: Double,
+    val tx: Int,
+    val ty: Int,
+) : LoadTask
+
+private sealed interface FetchResult
+
+private data class TerrainFetch(val samples: List<Pair<Int, Float>>) : FetchResult
+
+private data class ImageryFetch(val tile: ImageryTile?) : FetchResult
 
 class StreetViewLoader(
     private val transport: HttpTransport,
@@ -45,6 +77,7 @@ class StreetViewLoader(
 ) {
     private val memory = mutableMapOf<String, ImageBitmap>()
     private val failures = mutableListOf<String>()
+    private val mutex = Mutex()
 
     suspend fun load(
         center: GeoPoint,
@@ -52,34 +85,133 @@ class StreetViewLoader(
         terrain: StreetViewTerrain,
         halfSpanMeters: Double = 500.0,
         nearStepMeters: Double = 1.5,
-        growth: Double = 1.18,
-        maxStepMeters: Double = 30.0,
-    ): StreetViewData {
+        onData: (StreetViewData) -> Unit,
+    ) {
         failures.clear()
-        val eastAxis = gradedAxis(halfSpanMeters, nearStepMeters, growth, maxStepMeters)
+        val eastAxis = gradedAxisBounded(halfSpanMeters, nearStepMeters)
         val cols = eastAxis.size
         val rows = cols
         val northAxis = DoubleArray(rows) { eastAxis[cols - 1 - it] }
         val geometry = TerrainGrid(center, cols, rows, eastAxis, northAxis, FloatArray(cols * rows))
-        val vertices = (0 until cols * rows).map { geometry.latLonAt(it % cols, it / cols) }
+        val heights = FloatArray(cols * rows) { Float.NaN }
+        val vertices = (0 until cols * rows).map { index ->
+            geometry.latLonAt(index % cols, index / cols)
+        }
+        val distances = DoubleArray(cols * rows) { index ->
+            hypot(eastAxis[index % cols], northAxis[index / cols])
+        }
 
         val terrainZoom = terrainZoomForDistance(halfSpanMeters, terrain.maxZoom)
-        val sampled = sampleTiles(
-            urlPattern = terrain.urlPattern,
-            cachePrefix = terrain.id,
-            zoom = terrainZoom,
-            tileSizePx = terrain.tileSizePx,
-            points = vertices,
-        ) { r, g, b -> terrain.encoding.decode(r, g, b) }
-        var heights = FloatArray(sampled.size) { sampled[it]?.toFloat() ?: Float.NaN }
+        val imageryZoom = imageryZoomForDistance(halfSpanMeters, imagery.maxZoom)
+
+        val terrainGroups = linkedMapOf<Pair<Int, Int>, MutableList<Triple<Int, Int, Int>>>()
+        for ((index, point) in vertices.withIndex()) {
+            val sample = tileSample(point, terrainZoom, terrain.tileSizePx)
+            terrainGroups.getOrPut(sample.tileX to sample.tileY) { mutableListOf() }
+                .add(Triple(index, sample.pixelX, sample.pixelY))
+        }
+        val terrainTasks = terrainGroups.map { (tile, samples) ->
+            TerrainTask(
+                distance = samples.minOf { (index, _, _) -> distances[index] },
+                tx = tile.first,
+                ty = tile.second,
+                samples = samples,
+            )
+        }
+
+        val centerCol = cols / 2
+        val centerRow = rows / 2
+        val north = geometry.latLonAt(centerCol, 0)
+        val south = geometry.latLonAt(centerCol, rows - 1)
+        val west = geometry.latLonAt(0, centerRow)
+        val east = geometry.latLonAt(cols - 1, centerRow)
+        val nw = tileSample(
+            GeoPoint(maxOf(north.latitude, south.latitude), minOf(west.longitude, east.longitude)),
+            imageryZoom, imagery.tileSizePx,
+        )
+        val se = tileSample(
+            GeoPoint(minOf(north.latitude, south.latitude), maxOf(west.longitude, east.longitude)),
+            imageryZoom, imagery.tileSizePx,
+        )
+        val imageryTasks = (nw.tileY..se.tileY).flatMap { ty ->
+            (nw.tileX..se.tileX).map { tx ->
+                val tileCenter = GeoPoint(
+                    TileMath.tileYToLat(ty + 0.5, imageryZoom),
+                    TileMath.tileXToLon(tx + 0.5, imageryZoom),
+                )
+                ImageryTask(center.distanceTo(tileCenter), tx, ty)
+            }
+        }
+        val expectedImageryTiles = imageryTasks.size
+        val tasks = (terrainTasks + imageryTasks).sortedBy { it.distance }
+
+        val imageryTiles = mutableListOf<ImageryTile>()
         var usedFallback = false
+
+        fun snapshot(complete: Boolean): StreetViewData = StreetViewData(
+            grid = TerrainGrid(center, cols, rows, eastAxis, northAxis, heights.copyOf()),
+            imageryTiles = imageryTiles.toList(),
+            imageryTilesExpected = expectedImageryTiles,
+            imageryAttribution = imagery.attribution,
+            terrainAttribution = terrain.attribution,
+            elevationFallbackUsed = usedFallback,
+            complete = complete,
+        )
+
+        suspend fun fetch(task: LoadTask): FetchResult = when (task) {
+            is TerrainTask -> {
+                val url = streetViewTileUrl(terrain.urlPattern, terrainZoom, task.tx, task.ty)
+                val diskPath = "$cacheDir/${terrain.id}_${terrainZoom}_${task.tx}_${task.ty}.tile"
+                val bitmap = fetchTile(url, diskPath) ?: return TerrainFetch(emptyList())
+                val pixels = bitmap.toPixelMap()
+                val samples = task.samples.mapNotNull { (index, px, py) ->
+                    if (px >= pixels.width || py >= pixels.height) return@mapNotNull null
+                    val color = pixels[px, py]
+                    index to terrain.encoding.decode(
+                        (color.red * 255).roundToInt().coerceIn(0, 255),
+                        (color.green * 255).roundToInt().coerceIn(0, 255),
+                        (color.blue * 255).roundToInt().coerceIn(0, 255),
+                    ).toFloat()
+                }
+                TerrainFetch(samples)
+            }
+            is ImageryTask -> {
+                val url = streetViewTileUrl(imagery.urlPattern, imageryZoom, task.tx, task.ty)
+                val diskPath = "$cacheDir/${imagery.id}_${imageryZoom}_${task.tx}_${task.ty}.tile"
+                val bitmap = fetchTile(url, diskPath)
+                val tile = if (bitmap == null) null else {
+                    ImageryTile(bitmap, imageryZoom, task.tx, task.ty, imagery.tileSizePx)
+                }
+                ImageryFetch(tile)
+            }
+        }
+
+        coroutineScope {
+            for (batch in tasks.chunked(4)) {
+                val results = batch.map { task ->
+                    async(Dispatchers.IO) { fetch(task) }
+                }.awaitAll()
+                for (result in results) {
+                    when (result) {
+                        is TerrainFetch -> result.samples.forEach { (index, elevation) ->
+                            heights[index] = elevation
+                        }
+                        is ImageryFetch -> result.tile?.let { imageryTiles.add(it) }
+                    }
+                }
+                onData(snapshot(complete = false))
+            }
+        }
+
         if (heights.count { !it.isNaN() } < vertices.size / 2) {
-            heights = try {
+            try {
+                val serviceValues = serviceElevations(vertices)
+                for (i in heights.indices) {
+                    if (heights[i].isNaN() && !serviceValues[i].isNaN()) heights[i] = serviceValues[i]
+                }
                 usedFallback = true
-                serviceElevations(vertices)
             } catch (e: Exception) {
                 failures.add("elevation fallback failed: $e")
-                sampled.let { values -> FloatArray(values.size) { values[it]?.toFloat() ?: Float.NaN } }
             }
         }
         val fill = heights.firstOrNull { !it.isNaN() }
@@ -87,80 +219,7 @@ class StreetViewLoader(
         for (i in heights.indices) {
             if (heights[i].isNaN()) heights[i] = fill
         }
-        val grid = TerrainGrid(center, cols, rows, eastAxis, northAxis, heights)
-
-        val imageryZoom = imageryZoomForDistance(halfSpanMeters, imagery.maxZoom)
-        val imageryTiles = loadImageryTiles(imagery, imageryZoom, grid)
-
-        return StreetViewData(
-            grid = grid,
-            imageryTiles = imageryTiles,
-            imageryAttribution = imagery.attribution,
-            terrainAttribution = terrain.attribution,
-            elevationFallbackUsed = usedFallback,
-        )
-    }
-
-    private suspend fun loadImageryTiles(
-        imagery: StreetViewImagery,
-        zoom: Int,
-        grid: TerrainGrid,
-    ): List<ImageryTile> {
-        val centerCol = grid.cols / 2
-        val centerRow = grid.rows / 2
-        val north = grid.latLonAt(centerCol, 0)
-        val south = grid.latLonAt(centerCol, grid.rows - 1)
-        val west = grid.latLonAt(0, centerRow)
-        val east = grid.latLonAt(grid.cols - 1, centerRow)
-        val maxLat = maxOf(north.latitude, south.latitude)
-        val minLat = minOf(north.latitude, south.latitude)
-        val minLon = minOf(west.longitude, east.longitude)
-        val maxLon = maxOf(west.longitude, east.longitude)
-        val nw = tileSample(GeoPoint(maxLat, minLon), zoom, imagery.tileSizePx)
-        val se = tileSample(GeoPoint(minLat, maxLon), zoom, imagery.tileSizePx)
-        val tiles = mutableListOf<ImageryTile>()
-        for (ty in nw.tileY..se.tileY) {
-            for (tx in nw.tileX..se.tileX) {
-                val url = streetViewTileUrl(imagery.urlPattern, zoom, tx, ty)
-                val diskPath = "$cacheDir/${imagery.id}_${zoom}_${tx}_${ty}.tile"
-                val bitmap = fetchTile(url, diskPath) ?: continue
-                tiles.add(ImageryTile(bitmap, zoom, tx, ty, imagery.tileSizePx))
-            }
-        }
-        return tiles
-    }
-
-    private suspend fun <T> sampleTiles(
-        urlPattern: String,
-        cachePrefix: String,
-        zoom: Int,
-        tileSizePx: Int,
-        points: List<GeoPoint>,
-        decode: (r: Int, g: Int, b: Int) -> T,
-    ): List<T?> {
-        val byTile = linkedMapOf<Pair<Int, Int>, MutableList<Triple<Int, Int, Int>>>()
-        for ((index, point) in points.withIndex()) {
-            val sample = tileSample(point, zoom, tileSizePx)
-            byTile.getOrPut(sample.tileX to sample.tileY) { mutableListOf() }
-                .add(Triple(index, sample.pixelX, sample.pixelY))
-        }
-        val results = MutableList<T?>(points.size) { null }
-        for ((tile, samples) in byTile) {
-            val url = streetViewTileUrl(urlPattern, zoom, tile.first, tile.second)
-            val diskPath = "$cacheDir/${cachePrefix}_${zoom}_${tile.first}_${tile.second}.tile"
-            val bitmap = fetchTile(url, diskPath) ?: continue
-            val pixels = bitmap.toPixelMap()
-            for ((index, px, py) in samples) {
-                if (px >= pixels.width || py >= pixels.height) continue
-                val color = pixels[px, py]
-                results[index] = decode(
-                    (color.red * 255).roundToInt().coerceIn(0, 255),
-                    (color.green * 255).roundToInt().coerceIn(0, 255),
-                    (color.blue * 255).roundToInt().coerceIn(0, 255),
-                )
-            }
-        }
-        return results
+        onData(snapshot(complete = true))
     }
 
     private fun unavailableMessage(): String {
@@ -173,36 +232,40 @@ class StreetViewLoader(
     }
 
     private suspend fun fetchTile(url: String, diskPath: String): ImageBitmap? {
-        memory[url]?.let { return it }
-        val disk = fileSystem.readBytes(diskPath)
-        if (disk != null) {
-            val bitmap = ImageCodec.decode(disk)
-            if (bitmap != null) {
-                memory[url] = bitmap
-                return bitmap
+        mutex.withLock {
+            memory[url]?.let { return it }
+            val disk = fileSystem.readBytes(diskPath)
+            if (disk != null) {
+                val bitmap = ImageCodec.decode(disk)
+                if (bitmap != null) {
+                    memory[url] = bitmap
+                    return bitmap
+                }
+                failures.add("cached tile could not be decoded")
             }
-            failures.add("cached tile could not be decoded")
         }
         val response = try {
             transport.execute(HttpRequest(url, headers = mapOf("User-Agent" to "TrailBook/1.0")))
         } catch (e: Exception) {
-            failures.add("tile request failed: $e")
+            mutex.withLock { failures.add("tile request failed: $e") }
             return null
         }
         if (!response.isSuccessful) {
-            failures.add("HTTP ${response.status} for $url")
+            mutex.withLock { failures.add("HTTP ${response.status} for $url") }
             return null
         }
         val bitmap = ImageCodec.decode(response.body)
         if (bitmap == null) {
-            failures.add("tile image could not be decoded: $url")
+            mutex.withLock { failures.add("tile image could not be decoded: $url") }
             return null
         }
-        try {
-            fileSystem.writeBytes(diskPath, response.body)
-        } catch (e: Exception) {
+        mutex.withLock {
+            try {
+                fileSystem.writeBytes(diskPath, response.body)
+            } catch (e: Exception) {
+            }
+            memory[url] = bitmap
         }
-        memory[url] = bitmap
         return bitmap
     }
 
@@ -218,5 +281,4 @@ class StreetViewLoader(
         }
         return FloatArray(points.size) { values[it]?.toFloat() ?: Float.NaN }
     }
-
 }

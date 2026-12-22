@@ -34,13 +34,19 @@ object StreetViewRenderer {
         require(stride >= 1 && (grid.cols - 1) % stride == 0 && (grid.rows - 1) % stride == 0) {
             "stride must evenly divide the cell count"
         }
-        val base = grid.centerHeightMeters()
+        val centerHeight = grid.centerHeightMeters()
+        val base = if (!centerHeight.isNaN()) {
+            centerHeight
+        } else {
+            grid.heightsMeters.firstOrNull { !it.isNaN() }?.toDouble() ?: 0.0
+        }
         fun height(col: Int, row: Int): Double =
             exaggerateHeight(base, grid.heightAt(col, row).toDouble(), exaggeration)
 
         val projected = arrayOfNulls<ScreenPoint>(grid.cols * grid.rows)
         for (row in 0 until grid.rows) {
             for (col in 0 until grid.cols) {
+                if (grid.heightAt(col, row).isNaN()) continue
                 val point = Vec3(grid.localEast(col), grid.localNorth(row), height(col, row))
                 projected[row * grid.cols + col] = camera.project(point, widthPx, heightPx)
             }

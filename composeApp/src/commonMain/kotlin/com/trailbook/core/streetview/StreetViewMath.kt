@@ -156,6 +156,52 @@ fun gradedAxis(
     return axis
 }
 
+fun gradedAxisBounded(
+    halfSpanMeters: Double,
+    nearStepMeters: Double,
+    stepsPerSide: Int = 24,
+): DoubleArray {
+    require(halfSpanMeters > 0.0 && nearStepMeters > 0.0 && stepsPerSide >= 1)
+    if (halfSpanMeters <= nearStepMeters) {
+        return doubleArrayOf(-halfSpanMeters, 0.0, halfSpanMeters)
+    }
+    val positive = mutableListOf(0.0)
+    if (nearStepMeters * stepsPerSide >= halfSpanMeters) {
+        val uniform = halfSpanMeters / stepsPerSide
+        repeat(stepsPerSide) { positive.add(positive.last() + uniform) }
+    } else {
+        fun distance(ratio: Double): Double {
+            var sum = 0.0
+            var step = nearStepMeters
+            repeat(stepsPerSide) {
+                sum += step
+                step *= ratio
+            }
+            return sum
+        }
+        var low = 1.0
+        var high = 2.0
+        while (distance(high) < halfSpanMeters && high < 1000.0) high *= 2.0
+        repeat(60) {
+            val mid = (low + high) / 2.0
+            if (distance(mid) < halfSpanMeters) low = mid else high = mid
+        }
+        val ratio = (low + high) / 2.0
+        var step = nearStepMeters
+        repeat(stepsPerSide) {
+            positive.add(positive.last() + step)
+            step *= ratio
+        }
+    }
+    positive[positive.lastIndex] = halfSpanMeters
+    val axis = DoubleArray(positive.size * 2 - 1)
+    for (i in positive.indices) {
+        axis[positive.size - 1 + i] = positive[i]
+        axis[positive.size - 1 - i] = -positive[i]
+    }
+    return axis
+}
+
 data class GlobalPixel(val x: Double, val y: Double)
 
 fun globalPixelAt(point: GeoPoint, zoom: Int, tileSizePx: Int): GlobalPixel {
