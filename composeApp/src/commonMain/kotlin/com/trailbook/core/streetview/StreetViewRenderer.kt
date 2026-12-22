@@ -6,6 +6,12 @@ data class SceneCell(
     val corners: List<ScreenPoint>,
     val colorArgb: Int,
     val depth: Double,
+    val shade: Float,
+    val fog: Float,
+    val column: Int,
+    val row: Int,
+    val column2: Int,
+    val row2: Int,
 )
 
 object StreetViewRenderer {
@@ -18,7 +24,6 @@ object StreetViewRenderer {
 
     fun buildScene(
         grid: TerrainGrid,
-        cellColorsArgb: IntArray?,
         camera: Camera3D,
         widthPx: Double,
         heightPx: Double,
@@ -26,9 +31,6 @@ object StreetViewRenderer {
         stride: Int = 1,
         fogColorArgb: Int = SKY_HORIZON_ARGB,
     ): List<SceneCell> {
-        require(cellColorsArgb == null || cellColorsArgb.size == (grid.cols - 1) * (grid.rows - 1)) {
-            "cell color count does not match grid dimensions"
-        }
         require(stride >= 1 && (grid.cols - 1) % stride == 0 && (grid.rows - 1) % stride == 0) {
             "stride must evenly divide the cell count"
         }
@@ -56,10 +58,22 @@ object StreetViewRenderer {
                 val depth = (p1.depth + p2.depth + p3.depth + p4.depth) / 4.0
                 val avgHeight = (height(col, row) + height(col2, row) +
                     height(col2, row2) + height(col, row2)) / 4.0
-                val baseColor = cellColorsArgb?.get(row * (grid.cols - 1) + col)
-                    ?: elevationTint(avgHeight, base)
-                val shaded = applyShade(baseColor, shadeFactor(grid, col, row, col2, row2, base, exaggeration))
-                cells.add(SceneCell(listOf(p1, p2, p3, p4), applyFog(shaded, depth, fogColorArgb), depth))
+                val shade = shadeFactor(grid, col, row, col2, row2, base, exaggeration)
+                val fog = (1.0 - exp(-depth / 3000.0)).coerceAtMost(0.85).toFloat()
+                val fallback = applyFog(applyShade(elevationTint(avgHeight, base), shade), depth, fogColorArgb)
+                cells.add(
+                    SceneCell(
+                        corners = listOf(p1, p2, p3, p4),
+                        colorArgb = fallback,
+                        depth = depth,
+                        shade = shade.toFloat(),
+                        fog = fog,
+                        column = col,
+                        row = row,
+                        column2 = col2,
+                        row2 = row2,
+                    )
+                )
             }
         }
         return cells.sortedByDescending { it.depth }

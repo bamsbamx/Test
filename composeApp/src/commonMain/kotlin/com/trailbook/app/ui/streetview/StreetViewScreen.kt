@@ -117,7 +117,7 @@ fun StreetViewScreen(
                 if (loaded != null) {
                     StreetViewCanvas(
                         grid = loaded.grid,
-                        cellColorsArgb = loaded.cellColorsArgb,
+                        imageryTiles = loaded.imageryTiles,
                         camera = renderCamera,
                         exaggeration = exaggeration.toDouble(),
                         stride = if (interacting) 2 else 1,
@@ -234,7 +234,7 @@ fun StreetViewScreen(
                         add(loadedData.imageryAttribution)
                         add(loadedData.terrainAttribution)
                         if (loadedData.elevationFallbackUsed) add("Elevation: Open-Meteo fallback")
-                        if (loadedData.cellColorsArgb == null) add("Imagery unavailable: elevation tint used")
+                        if (loadedData.imageryTiles.isEmpty()) add("Imagery unavailable: elevation tint used")
                     }.joinToString(" · ")
                     Text(attribution, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }

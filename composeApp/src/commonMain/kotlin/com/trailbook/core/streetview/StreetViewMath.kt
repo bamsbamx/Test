@@ -133,15 +133,20 @@ class TerrainGrid(
     fun centerHeightMeters(): Double = heightAt(cols / 2, rows / 2).toDouble()
 }
 
-fun gradedAxis(halfSpanMeters: Double, nearStepMeters: Double, growth: Double = 1.25): DoubleArray {
-    require(halfSpanMeters > 0.0 && nearStepMeters > 0.0 && growth > 1.0)
+fun gradedAxis(
+    halfSpanMeters: Double,
+    nearStepMeters: Double,
+    growth: Double = 1.25,
+    maxStepMeters: Double = Double.POSITIVE_INFINITY,
+): DoubleArray {
+    require(halfSpanMeters > 0.0 && nearStepMeters > 0.0 && growth > 1.0 && maxStepMeters > 0.0)
     val positive = mutableListOf(0.0)
-    var step = nearStepMeters
+    var step = nearStepMeters.coerceAtMost(maxStepMeters)
     var position = 0.0
     while (position < halfSpanMeters) {
         position = (position + step).coerceAtMost(halfSpanMeters)
         positive.add(position)
-        step *= growth
+        step = (step * growth).coerceAtMost(maxStepMeters)
     }
     val axis = DoubleArray(positive.size * 2 - 1)
     for (i in positive.indices) {
@@ -149,6 +154,16 @@ fun gradedAxis(halfSpanMeters: Double, nearStepMeters: Double, growth: Double = 
         axis[positive.size - 1 - i] = -positive[i]
     }
     return axis
+}
+
+data class GlobalPixel(val x: Double, val y: Double)
+
+fun globalPixelAt(point: GeoPoint, zoom: Int, tileSizePx: Int): GlobalPixel {
+    val scale = (1 shl zoom) * tileSizePx.toDouble()
+    return GlobalPixel(
+        x = (point.longitude + 180.0) / 360.0 * scale,
+        y = TileMath.latToTileY(point.latitude, zoom) * tileSizePx.toDouble(),
+    )
 }
 
 data class TileSample(val tileX: Int, val tileY: Int, val pixelX: Int, val pixelY: Int)

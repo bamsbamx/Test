@@ -14,15 +14,24 @@ import com.trailbook.core.streetview.imageryZoomForDistance
 import com.trailbook.core.streetview.streetViewTileUrl
 import com.trailbook.core.streetview.terrainZoomForDistance
 import com.trailbook.core.streetview.tileSample
+import com.trailbook.core.streetview.tileSample
 import com.trailbook.platform.AppFileSystem
 import com.trailbook.platform.ImageCodec
 import kotlin.math.roundToInt
 
 class StreetViewUnavailableException(message: String) : Exception(message)
 
+class ImageryTile(
+    val bitmap: ImageBitmap,
+    val zoom: Int,
+    val tileX: Int,
+    val tileY: Int,
+    val tileSizePx: Int,
+)
+
 class StreetViewData(
     val grid: TerrainGrid,
-    val cellColorsArgb: IntArray?,
+    val imageryTiles: List<ImageryTile>,
     val imageryAttribution: String,
     val terrainAttribution: String,
     val elevationFallbackUsed: Boolean,
@@ -43,10 +52,11 @@ class StreetViewLoader(
         terrain: StreetViewTerrain,
         halfSpanMeters: Double = 500.0,
         nearStepMeters: Double = 1.5,
-        growth: Double = 1.25,
+        growth: Double = 1.18,
+        maxStepMeters: Double = 30.0,
     ): StreetViewData {
         failures.clear()
-        val eastAxis = gradedAxis(halfSpanMeters, nearStepMeters, growth)
+        val eastAxis = gradedAxis(halfSpanMeters, nearStepMeters, growth, maxStepMeters)
         val cols = eastAxis.size
         val rows = cols
         val northAxis = DoubleArray(rows) { eastAxis[cols - 1 - it] }
@@ -79,37 +89,45 @@ class StreetViewLoader(
         }
         val grid = TerrainGrid(center, cols, rows, eastAxis, northAxis, heights)
 
-        val cellCount = (cols - 1) * (rows - 1)
-        val cellPoints = (0 until cellCount).map { index ->
-            val row = index / (cols - 1)
-            val col = index % (cols - 1)
-            val nw = geometry.latLonAt(col, row)
-            val se = geometry.latLonAt(col + 1, row + 1)
-            GeoPoint((nw.latitude + se.latitude) / 2.0, (nw.longitude + se.longitude) / 2.0)
-        }
         val imageryZoom = imageryZoomForDistance(halfSpanMeters, imagery.maxZoom)
-        val colors = sampleTiles(
-            urlPattern = imagery.urlPattern,
-            cachePrefix = imagery.id,
-            zoom = imageryZoom,
-            tileSizePx = imagery.tileSizePx,
-            points = cellPoints,
-        ) { r, g, b -> 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b }
-        val validColors = colors.filterNotNull()
-        val cellColors: IntArray? = if (validColors.size < cellCount * 0.3) {
-            null
-        } else {
-            val avg = averageColor(validColors)
-            IntArray(cellCount) { colors[it] ?: avg }
-        }
+        val imageryTiles = loadImageryTiles(imagery, imageryZoom, grid)
 
         return StreetViewData(
             grid = grid,
-            cellColorsArgb = cellColors,
+            imageryTiles = imageryTiles,
             imageryAttribution = imagery.attribution,
             terrainAttribution = terrain.attribution,
             elevationFallbackUsed = usedFallback,
         )
+    }
+
+    private suspend fun loadImageryTiles(
+        imagery: StreetViewImagery,
+        zoom: Int,
+        grid: TerrainGrid,
+    ): List<ImageryTile> {
+        val centerCol = grid.cols / 2
+        val centerRow = grid.rows / 2
+        val north = grid.latLonAt(centerCol, 0)
+        val south = grid.latLonAt(centerCol, grid.rows - 1)
+        val west = grid.latLonAt(0, centerRow)
+        val east = grid.latLonAt(grid.cols - 1, centerRow)
+        val maxLat = maxOf(north.latitude, south.latitude)
+        val minLat = minOf(north.latitude, south.latitude)
+        val minLon = minOf(west.longitude, east.longitude)
+        val maxLon = maxOf(west.longitude, east.longitude)
+        val nw = tileSample(GeoPoint(maxLat, minLon), zoom, imagery.tileSizePx)
+        val se = tileSample(GeoPoint(minLat, maxLon), zoom, imagery.tileSizePx)
+        val tiles = mutableListOf<ImageryTile>()
+        for (ty in nw.tileY..se.tileY) {
+            for (tx in nw.tileX..se.tileX) {
+                val url = streetViewTileUrl(imagery.urlPattern, zoom, tx, ty)
+                val diskPath = "$cacheDir/${imagery.id}_${zoom}_${tx}_${ty}.tile"
+                val bitmap = fetchTile(url, diskPath) ?: continue
+                tiles.add(ImageryTile(bitmap, zoom, tx, ty, imagery.tileSizePx))
+            }
+        }
+        return tiles
     }
 
     private suspend fun <T> sampleTiles(
@@ -201,16 +219,4 @@ class StreetViewLoader(
         return FloatArray(points.size) { values[it]?.toFloat() ?: Float.NaN }
     }
 
-    private fun averageColor(colors: List<Int>): Int {
-        var r = 0
-        var g = 0
-        var b = 0
-        for (color in colors) {
-            r += (color shr 16) and 0xFF
-            g += (color shr 8) and 0xFF
-            b += color and 0xFF
-        }
-        val n = colors.size.coerceAtLeast(1)
-        return 0xFF000000.toInt() or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
-    }
 }
