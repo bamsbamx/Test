@@ -52,8 +52,10 @@ import com.trailbook.core.model.Marker
 import com.trailbook.core.model.TrackPoint
 import com.trailbook.core.prefs.MapLayer
 import com.trailbook.core.search.SearchResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MapScreen(container: AppContainer) {
@@ -105,7 +107,7 @@ fun MapScreen(container: AppContainer) {
                 lookupJob?.cancel()
                 lookupJob = scope.launch {
                     elevationLookup = try {
-                        container.elevationService.elevationAt(GeoPoint(lat, lon))
+                        withContext(Dispatchers.IO) { container.elevationService.elevationAt(GeoPoint(lat, lon)) }
                     } catch (e: Exception) {
                         null
                     }
@@ -113,7 +115,9 @@ fun MapScreen(container: AppContainer) {
                 if (settings.enabledLayers.isNotEmpty()) {
                     lookupJob?.invokeOnCompletion {
                         scope.launch {
-                            elevationGrid = loadElevationGrid(container, lat, lon, mapState.camera.zoomInt, settings.enabledLayers.first())
+                            elevationGrid = withContext(Dispatchers.IO) {
+                                loadElevationGrid(container, lat, lon, mapState.camera.zoomInt, settings.enabledLayers.first())
+                            }
                         }
                     }
                 }
@@ -161,7 +165,7 @@ fun MapScreen(container: AppContainer) {
                             searching = true
                             searchStatus = null
                             scope.launch {
-                                when (val result = container.geocodingService.search(searchQuery)) {
+                                when (val result = withContext(Dispatchers.IO) { container.geocodingService.search(searchQuery) }) {
                                     is SearchResult.Places -> {
                                         searchResults = result.results
                                         if (result.results.isEmpty()) searchStatus = "No results"
@@ -287,7 +291,13 @@ fun MapScreen(container: AppContainer) {
                             snapshotMessage = "Marker saved"
                         }) { Text("Add marker") }
                         TextButton(onClick = { showStreetView = true }) { Text("3D view") }
-                        TextButton(onClick = { scope.launch { snapshotMessage = exportMapSnapshot(container, mapState, tracks, routes, markers) } }) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                snapshotMessage = withContext(Dispatchers.IO) {
+                                    exportMapSnapshot(container, mapState, tracks, routes, markers)
+                                }
+                            }
+                        }) {
                             Text("Snapshot")
                         }
                     }
