@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.trailbook.core.model.Marker
 import com.trailbook.core.model.Route
@@ -28,6 +27,7 @@ import com.trailbook.core.model.TrackPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.math.pow
 
 class MapCanvasState(
     val cache: TileCache,
@@ -72,11 +72,19 @@ fun MapCanvas(
             )
         }
         .pointerInput(Unit) {
-            detectTransformGestures { _, pan, gestureZoom, _ ->
-                val projection = state.project(size.width.toFloat(), size.height.toFloat())
-                val newZoom = (state.camera.zoom + if (gestureZoom > 1f) 0.25 else -0.25).coerceIn(2.0, 19.0)
-                val center = projection.unproject(size.width / 2f - pan.x, size.height / 2f - pan.y)
-                state.camera = MapCamera(center.first, center.second, newZoom)
+            detectTransformGestures { centroid, pan, gestureZoom, _ ->
+                if (gestureZoom > 0f) {
+                    val oldZoom = state.camera.zoom
+                    val maxZoom = state.style.maxZoom.coerceAtLeast(2).toDouble()
+                    val zoomDelta = kotlin.math.log(gestureZoom.toDouble(), 2.0)
+                    val newZoom = (oldZoom + zoomDelta).coerceIn(2.0, maxZoom)
+                    val appliedZoom = 2.0.pow(newZoom - oldZoom).toFloat()
+                    val focusX = centroid.x + (size.width / 2f - pan.x - centroid.x) / appliedZoom
+                    val focusY = centroid.y + (size.height / 2f - pan.y - centroid.y) / appliedZoom
+                    val projection = state.project(size.width.toFloat(), size.height.toFloat())
+                    val (lat, lon) = projection.unproject(focusX, focusY)
+                    state.camera = MapCamera(lat, lon, newZoom)
+                }
             }
         }
     ) {
@@ -84,23 +92,17 @@ fun MapCanvas(
         val projection = state.project(size.width, size.height)
         drawRect(Color(0xFFE8E4DC))
 
-        val z = projection.camera.zoomInt
-        val tileX0 = kotlin.math.floor((0f - projection.centerOffsetX) / 256f).toInt()
-        val tileX1 = kotlin.math.ceil((size.width - projection.centerOffsetX) / 256f).toInt()
-        val tileY0 = kotlin.math.floor((0f - projection.centerOffsetY) / 256f).toInt()
-        val tileY1 = kotlin.math.ceil((size.height - projection.centerOffsetY) / 256f).toInt()
-        for (tx in tileX0..tileX1) {
-            for (ty in tileY0..tileY1) {
+        val z = projection.z
+        for (tx in projection.visibleTileXRange()) {
+            for (ty in projection.visibleTileYRange()) {
                 val key = "$z/$tx/$ty"
                 val bitmap = state.tiles[key]
                 if (bitmap != null) {
+                    val dest = projection.tileDest(tx, ty)
                     drawImage(
                         image = bitmap,
-                        dstOffset = IntOffset(
-                            (projection.centerOffsetX + tx * 256f).toInt(),
-                            (projection.centerOffsetY + ty * 256f).toInt(),
-                        ),
-                        dstSize = IntSize(256, 256),
+                        dstOffset = dest.offset,
+                        dstSize = dest.size,
                     )
                 } else if (requestedTiles[key] != true) {
                     requestedTiles[key] = true

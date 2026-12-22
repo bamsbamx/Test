@@ -137,7 +137,9 @@ fun MapScreen(container: AppContainer) {
 
         Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalAlignment = Alignment.End) {
             FloatingActionButton(onClick = {
-                mapState.camera = mapState.camera.copy(zoom = (mapState.camera.zoom + 1).coerceAtMost(19.0))
+                mapState.camera = mapState.camera.copy(
+                    zoom = (mapState.camera.zoom + 1).coerceAtMost(mapState.style.maxZoom.toDouble())
+                )
             }) { Icon(Icons.Filled.Add, contentDescription = "Zoom in") }
             FloatingActionButton(onClick = {
                 mapState.camera = mapState.camera.copy(zoom = (mapState.camera.zoom - 1).coerceAtLeast(2.0))
@@ -362,22 +364,16 @@ internal suspend fun exportMapSnapshot(
     val drawScope = androidx.compose.ui.graphics.drawscope.CanvasDrawScope()
     drawScope.draw(density, androidx.compose.ui.unit.LayoutDirection.Ltr, canvas, androidx.compose.ui.geometry.Size(width.toFloat(), height.toFloat())) {
         drawRect(androidx.compose.ui.graphics.Color(0xFFE8E4DC))
-        val z = projection.camera.zoomInt
-        val tileX0 = kotlin.math.floor((0f - projection.centerOffsetX) / 256f).toInt()
-        val tileX1 = kotlin.math.ceil((width - projection.centerOffsetX) / 256f).toInt()
-        val tileY0 = kotlin.math.floor((0f - projection.centerOffsetY) / 256f).toInt()
-        val tileY1 = kotlin.math.ceil((height - projection.centerOffsetY) / 256f).toInt()
-        for (tx in tileX0..tileX1) {
-            for (ty in tileY0..tileY1) {
+        val z = projection.z
+        for (tx in projection.visibleTileXRange()) {
+            for (ty in projection.visibleTileYRange()) {
                 val cached = mapState.tiles["$z/$tx/$ty"]
                 if (cached != null) {
+                    val dest = projection.tileDest(tx, ty)
                     drawImage(
                         image = cached,
-                        dstOffset = androidx.compose.ui.unit.IntOffset(
-                            (projection.centerOffsetX + tx * 256f).toInt(),
-                            (projection.centerOffsetY + ty * 256f).toInt(),
-                        ),
-                        dstSize = androidx.compose.ui.unit.IntSize(256, 256),
+                        dstOffset = dest.offset,
+                        dstSize = dest.size,
                     )
                 }
             }
