@@ -87,19 +87,40 @@ class TerrainGrid(
     val origin: GeoPoint,
     val cols: Int,
     val rows: Int,
-    val cellSizeMeters: Double,
+    private val eastAxis: DoubleArray,
+    private val northAxis: DoubleArray,
     val heightsMeters: FloatArray,
 ) {
+    constructor(
+        origin: GeoPoint,
+        cols: Int,
+        rows: Int,
+        cellSizeMeters: Double,
+        heightsMeters: FloatArray,
+    ) : this(
+        origin,
+        cols,
+        rows,
+        DoubleArray(cols) { (it - (cols - 1) / 2.0) * cellSizeMeters },
+        DoubleArray(rows) { ((rows - 1) / 2.0 - it) * cellSizeMeters },
+        heightsMeters,
+    )
+
     init {
         require(cols >= 2 && rows >= 2) { "grid needs at least 2x2 vertices" }
+        require(eastAxis.size == cols && northAxis.size == rows) { "axis length does not match grid dimensions" }
         require(heightsMeters.size == cols * rows) { "height count does not match grid dimensions" }
     }
 
     fun heightAt(col: Int, row: Int): Float = heightsMeters[row * cols + col]
 
-    fun localEast(col: Int): Double = (col - (cols - 1) / 2.0) * cellSizeMeters
+    fun localEast(col: Int): Double = eastAxis[col]
 
-    fun localNorth(row: Int): Double = ((rows - 1) / 2.0 - row) * cellSizeMeters
+    fun localNorth(row: Int): Double = northAxis[row]
+
+    fun cellWidthMeters(col: Int): Double = eastAxis[col + 1] - eastAxis[col]
+
+    fun cellHeightMeters(row: Int): Double = northAxis[row] - northAxis[row + 1]
 
     fun latLonAt(col: Int, row: Int): GeoPoint {
         val east = localEast(col)
@@ -110,6 +131,24 @@ class TerrainGrid(
     }
 
     fun centerHeightMeters(): Double = heightAt(cols / 2, rows / 2).toDouble()
+}
+
+fun gradedAxis(halfSpanMeters: Double, nearStepMeters: Double, growth: Double = 1.25): DoubleArray {
+    require(halfSpanMeters > 0.0 && nearStepMeters > 0.0 && growth > 1.0)
+    val positive = mutableListOf(0.0)
+    var step = nearStepMeters
+    var position = 0.0
+    while (position < halfSpanMeters) {
+        position = (position + step).coerceAtMost(halfSpanMeters)
+        positive.add(position)
+        step *= growth
+    }
+    val axis = DoubleArray(positive.size * 2 - 1)
+    for (i in positive.indices) {
+        axis[positive.size - 1 + i] = positive[i]
+        axis[positive.size - 1 - i] = -positive[i]
+    }
+    return axis
 }
 
 data class TileSample(val tileX: Int, val tileY: Int, val pixelX: Int, val pixelY: Int)

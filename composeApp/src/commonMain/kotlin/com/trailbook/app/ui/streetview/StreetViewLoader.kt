@@ -9,6 +9,7 @@ import com.trailbook.core.net.HttpTransport
 import com.trailbook.core.streetview.StreetViewImagery
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.TerrainGrid
+import com.trailbook.core.streetview.gradedAxis
 import com.trailbook.core.streetview.streetViewTileUrl
 import com.trailbook.core.streetview.tileSample
 import com.trailbook.platform.AppFileSystem
@@ -38,16 +39,19 @@ class StreetViewLoader(
         center: GeoPoint,
         imagery: StreetViewImagery,
         terrain: StreetViewTerrain,
-        cols: Int = 33,
-        rows: Int = 33,
-        spanMeters: Double = 600.0,
+        halfSpanMeters: Double = 500.0,
+        nearStepMeters: Double = 1.5,
+        growth: Double = 1.25,
     ): StreetViewData {
         failures.clear()
-        val cellSize = spanMeters / (cols - 1)
-        val geometry = TerrainGrid(center, cols, rows, cellSize, FloatArray(cols * rows))
+        val eastAxis = gradedAxis(halfSpanMeters, nearStepMeters, growth)
+        val cols = eastAxis.size
+        val rows = cols
+        val northAxis = DoubleArray(rows) { eastAxis[cols - 1 - it] }
+        val geometry = TerrainGrid(center, cols, rows, eastAxis, northAxis, FloatArray(cols * rows))
         val vertices = (0 until cols * rows).map { geometry.latLonAt(it % cols, it / cols) }
 
-        val terrainZoom = 14.coerceAtMost(terrain.maxZoom)
+        val terrainZoom = 16.coerceAtMost(terrain.maxZoom)
         val sampled = sampleTiles(
             urlPattern = terrain.urlPattern,
             cachePrefix = terrain.id,
@@ -71,7 +75,7 @@ class StreetViewLoader(
         for (i in heights.indices) {
             if (heights[i].isNaN()) heights[i] = fill
         }
-        val grid = TerrainGrid(center, cols, rows, cellSize, heights)
+        val grid = TerrainGrid(center, cols, rows, eastAxis, northAxis, heights)
 
         val cellCount = (cols - 1) * (rows - 1)
         val cellPoints = (0 until cellCount).map { index ->
@@ -81,7 +85,7 @@ class StreetViewLoader(
             val se = geometry.latLonAt(col + 1, row + 1)
             GeoPoint((nw.latitude + se.latitude) / 2.0, (nw.longitude + se.longitude) / 2.0)
         }
-        val imageryZoom = 16.coerceAtMost(imagery.maxZoom)
+        val imageryZoom = 17.coerceAtMost(imagery.maxZoom)
         val colors = sampleTiles(
             urlPattern = imagery.urlPattern,
             cachePrefix = imagery.id,

@@ -23,10 +23,14 @@ object StreetViewRenderer {
         widthPx: Double,
         heightPx: Double,
         exaggeration: Double,
+        stride: Int = 1,
         fogColorArgb: Int = SKY_HORIZON_ARGB,
     ): List<SceneCell> {
         require(cellColorsArgb == null || cellColorsArgb.size == (grid.cols - 1) * (grid.rows - 1)) {
             "cell color count does not match grid dimensions"
+        }
+        require(stride >= 1 && (grid.cols - 1) % stride == 0 && (grid.rows - 1) % stride == 0) {
+            "stride must evenly divide the cell count"
         }
         val base = grid.centerHeightMeters()
         fun height(col: Int, row: Int): Double =
@@ -41,31 +45,43 @@ object StreetViewRenderer {
         }
 
         val cells = mutableListOf<SceneCell>()
-        for (row in 0 until grid.rows - 1) {
-            for (col in 0 until grid.cols - 1) {
+        for (row in 0 until grid.rows - 1 step stride) {
+            val row2 = row + stride
+            for (col in 0 until grid.cols - 1 step stride) {
+                val col2 = col + stride
                 val p1 = projected[row * grid.cols + col] ?: continue
-                val p2 = projected[row * grid.cols + col + 1] ?: continue
-                val p3 = projected[(row + 1) * grid.cols + col + 1] ?: continue
-                val p4 = projected[(row + 1) * grid.cols + col] ?: continue
+                val p2 = projected[row * grid.cols + col2] ?: continue
+                val p3 = projected[row2 * grid.cols + col2] ?: continue
+                val p4 = projected[row2 * grid.cols + col] ?: continue
                 val depth = (p1.depth + p2.depth + p3.depth + p4.depth) / 4.0
-                val avgHeight = (height(col, row) + height(col + 1, row) +
-                    height(col + 1, row + 1) + height(col, row + 1)) / 4.0
+                val avgHeight = (height(col, row) + height(col2, row) +
+                    height(col2, row2) + height(col, row2)) / 4.0
                 val baseColor = cellColorsArgb?.get(row * (grid.cols - 1) + col)
                     ?: elevationTint(avgHeight, base)
-                val shaded = applyShade(baseColor, shadeFactor(grid, col, row, base, exaggeration))
+                val shaded = applyShade(baseColor, shadeFactor(grid, col, row, col2, row2, base, exaggeration))
                 cells.add(SceneCell(listOf(p1, p2, p3, p4), applyFog(shaded, depth, fogColorArgb), depth))
             }
         }
         return cells.sortedByDescending { it.depth }
     }
 
-    fun shadeFactor(grid: TerrainGrid, col: Int, row: Int, base: Double, exaggeration: Double): Double {
+    fun shadeFactor(
+        grid: TerrainGrid,
+        col: Int,
+        row: Int,
+        col2: Int,
+        row2: Int,
+        base: Double,
+        exaggeration: Double,
+    ): Double {
         fun h(c: Int, r: Int): Double =
             exaggerateHeight(base, grid.heightAt(c, r).toDouble(), exaggeration)
-        val dzEast = ((h(col + 1, row) + h(col + 1, row + 1)) -
-            (h(col, row) + h(col, row + 1))) / (2.0 * grid.cellSizeMeters)
-        val dzNorth = ((h(col, row) + h(col + 1, row)) -
-            (h(col, row + 1) + h(col + 1, row + 1))) / (2.0 * grid.cellSizeMeters)
+        val dx = grid.localEast(col2) - grid.localEast(col)
+        val dy = grid.localNorth(row) - grid.localNorth(row2)
+        val dzEast = ((h(col2, row) + h(col2, row2)) -
+            (h(col, row) + h(col, row2))) / (2.0 * dx)
+        val dzNorth = ((h(col, row) + h(col2, row)) -
+            (h(col, row2) + h(col2, row2))) / (2.0 * dy)
         val normal = Vec3(-dzEast, -dzNorth, 1.0).normalized()
         val sunAzimuth = Math.toRadians(315.0)
         val sunAltitude = Math.toRadians(45.0)

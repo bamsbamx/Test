@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,9 @@ import com.trailbook.core.streetview.cardinalDirection
 import com.trailbook.core.streetview.normalizeDegrees
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -61,6 +65,9 @@ fun StreetViewScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var interacting by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(latitude, longitude, imagery.id, terrain.id, reloadTick) {
         loading = true
@@ -111,7 +118,16 @@ fun StreetViewScreen(
                         cellColorsArgb = loaded.cellColorsArgb,
                         camera = renderCamera,
                         exaggeration = exaggeration.toDouble(),
-                        onCameraChange = { camera = it },
+                        stride = if (interacting) 2 else 1,
+                        onCameraChange = { newCamera ->
+                            camera = newCamera
+                            interacting = true
+                            settleJob?.cancel()
+                            settleJob = scope.launch {
+                                delay(250)
+                                interacting = false
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                     Surface(

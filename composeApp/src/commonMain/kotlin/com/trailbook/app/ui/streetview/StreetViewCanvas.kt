@@ -22,6 +22,7 @@ fun StreetViewCanvas(
     cellColorsArgb: IntArray?,
     camera: Camera3D,
     exaggeration: Double,
+    stride: Int = 1,
     onCameraChange: (Camera3D) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -57,7 +58,7 @@ fun StreetViewCanvas(
                 size = Size(widthPx.toFloat(), horizon.toFloat()),
             )
         }
-        val scene = StreetViewRenderer.buildScene(grid, cellColorsArgb, camera, widthPx, heightPx, exaggeration)
+        val scene = StreetViewRenderer.buildScene(grid, cellColorsArgb, camera, widthPx, heightPx, exaggeration, stride)
         for (cell in scene) {
             val path = Path()
             path.moveTo(cell.corners[0].x.toFloat(), cell.corners[0].y.toFloat())

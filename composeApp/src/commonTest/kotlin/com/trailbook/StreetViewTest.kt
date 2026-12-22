@@ -10,6 +10,7 @@ import com.trailbook.core.streetview.Vec3
 import com.trailbook.core.streetview.StreetViewRenderer
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.cardinalDirection
+import com.trailbook.core.streetview.gradedAxis
 import com.trailbook.core.streetview.normalizeDegrees
 import com.trailbook.core.streetview.tileSample
 import kotlin.test.Test
@@ -173,9 +174,48 @@ class StreetViewTest {
     }
 
     @Test
+    fun gradedAxisIsSymmetricWithFineCenter() {
+        val axis = gradedAxis(500.0, 1.5, 1.25)
+        assertEquals(-500.0, axis.first(), 0.001)
+        assertEquals(500.0, axis.last(), 0.001)
+        assertEquals(0.0, axis[axis.size / 2], 0.001)
+        assertEquals(1, axis.size % 2)
+        for (i in 0 until axis.size - 1) {
+            assertTrue(axis[i + 1] > axis[i])
+        }
+        val center = axis.size / 2
+        assertEquals(1.5, axis[center + 1] - axis[center], 0.001)
+        assertTrue(axis[axis.size - 1] - axis[axis.size - 2] > 10.0)
+    }
+
+    @Test
+    fun gradedGridLatLonMatchesLocalCoordinates() {
+        val origin = GeoPoint(47.0, 8.0)
+        val axis = gradedAxis(100.0, 2.0, 1.5)
+        val cols = axis.size
+        val north = DoubleArray(cols) { axis[cols - 1 - it] }
+        val grid = TerrainGrid(origin, cols, cols, axis, north, FloatArray(cols * cols) { 100f })
+        val center = cols / 2
+        assertEquals(origin, grid.latLonAt(center, center))
+        val east = grid.latLonAt(center + 1, center)
+        assertEquals(2.0, origin.distanceTo(east), 0.2)
+        assertEquals(90.0, origin.bearingTo(east), 1.0)
+    }
+
+    @Test
+    fun sceneStrideReducesCellCount() {
+        val grid = TerrainGrid(GeoPoint(47.0, 8.0), 5, 5, 10.0, FloatArray(25) { 100f })
+        val camera = Camera3D(eye = Vec3(0.0, 0.0, 101.7), yawDeg = 0.0, pitchDeg = -90.0, fovYDeg = 60.0)
+        val full = StreetViewRenderer.buildScene(grid, null, camera, 800.0, 600.0, 1.0)
+        assertEquals(16, full.size)
+        val coarse = StreetViewRenderer.buildScene(grid, null, camera, 800.0, 600.0, 1.0, stride = 2)
+        assertEquals(4, coarse.size)
+    }
+
+    @Test
     fun flatTerrainShadeAndFogAreNeutral() {
         val grid = TerrainGrid(GeoPoint(47.0, 8.0), 3, 3, 10.0, FloatArray(9) { 100f })
-        val factor = StreetViewRenderer.shadeFactor(grid, 0, 0, 100.0, 1.0)
+        val factor = StreetViewRenderer.shadeFactor(grid, 0, 0, 1, 1, 100.0, 1.0)
         assertEquals(0.55 + 0.45 * kotlin.math.sin(Math.toRadians(45.0)), factor, 0.001)
         val color = 0xFF336699.toInt()
         assertEquals(color, StreetViewRenderer.applyShade(color, 1.0))
