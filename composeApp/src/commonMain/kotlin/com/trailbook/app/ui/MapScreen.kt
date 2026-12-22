@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.trailbook.app.AppContainer
 import com.trailbook.app.SystemTime
+import com.trailbook.app.ui.streetview.StreetViewScreen
 import com.trailbook.app.ui.map.ElevationGrid
 import com.trailbook.app.ui.map.MapCanvas
 import com.trailbook.app.ui.map.MapCanvasState
@@ -74,6 +75,7 @@ fun MapScreen(container: AppContainer) {
     var sunTimes by remember { mutableStateOf<com.trailbook.core.geo.SunTimes?>(null) }
     var lookupJob by remember { mutableStateOf<Job?>(null) }
     var snapshotMessage by remember { mutableStateOf<String?>(null) }
+    var showStreetView by remember { mutableStateOf(false) }
 
     mapState.style = settings.mapStyle
 
@@ -284,6 +286,7 @@ fun MapScreen(container: AppContainer) {
                             container.markerRepository.save(marker)
                             snapshotMessage = "Marker saved"
                         }) { Text("Add marker") }
+                        TextButton(onClick = { showStreetView = true }) { Text("3D view") }
                         TextButton(onClick = { scope.launch { snapshotMessage = exportMapSnapshot(container, mapState, tracks, routes, markers) } }) {
                             Text("Snapshot")
                         }
@@ -292,6 +295,18 @@ fun MapScreen(container: AppContainer) {
                         Text(snapshotMessage!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+        }
+
+        if (showStreetView) {
+            selectedPoint?.let { point ->
+                StreetViewScreen(
+                    container = container,
+                    latitude = point.latitude,
+                    longitude = point.longitude,
+                    onClose = { showStreetView = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
