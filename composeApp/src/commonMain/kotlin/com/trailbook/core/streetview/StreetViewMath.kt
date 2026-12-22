@@ -2,8 +2,10 @@ package com.trailbook.core.streetview
 
 import com.trailbook.core.geo.GeoMath
 import com.trailbook.core.geo.GeoPoint
+import com.trailbook.core.geo.TileMath
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.tan
@@ -108,6 +110,23 @@ class TerrainGrid(
     }
 
     fun centerHeightMeters(): Double = heightAt(cols / 2, rows / 2).toDouble()
+}
+
+data class TileSample(val tileX: Int, val tileY: Int, val pixelX: Int, val pixelY: Int)
+
+fun tileSample(point: GeoPoint, zoom: Int, tileSizePx: Int): TileSample {
+    val tiles = 1 shl zoom
+    val max = tiles - 1e-9
+    val worldX = ((point.longitude + 180.0) / 360.0 * tiles).coerceIn(0.0, max)
+    val worldY = TileMath.latToTileY(point.latitude, zoom).coerceIn(0.0, max)
+    val tileX = floor(worldX).toInt()
+    val tileY = floor(worldY).toInt()
+    return TileSample(
+        tileX = tileX,
+        tileY = tileY,
+        pixelX = ((worldX - tileX) * tileSizePx).toInt().coerceIn(0, tileSizePx - 1),
+        pixelY = ((worldY - tileY) * tileSizePx).toInt().coerceIn(0, tileSizePx - 1),
+    )
 }
 
 fun normalizeDegrees(deg: Double): Double {

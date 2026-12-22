@@ -8,8 +8,10 @@ import com.trailbook.core.streetview.TerrainEncoding
 import com.trailbook.core.streetview.TerrainGrid
 import com.trailbook.core.streetview.Vec3
 import com.trailbook.core.streetview.StreetViewRenderer
+import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.cardinalDirection
 import com.trailbook.core.streetview.normalizeDegrees
+import com.trailbook.core.streetview.tileSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -132,6 +134,42 @@ class StreetViewTest {
         val camera = Camera3D(eye = Vec3(0.0, 0.0, 101.7), yawDeg = 0.0, pitchDeg = 85.0, fovYDeg = 60.0)
         val scene = StreetViewRenderer.buildScene(grid, null, camera, 800.0, 600.0, 1.0)
         assertTrue(scene.isEmpty())
+    }
+
+    @Test
+    fun tileSampleMatchesSlippyMapCoordinates() {
+        val origin = tileSample(GeoPoint(0.0, 0.0), 1, 256)
+        assertEquals(1, origin.tileX)
+        assertEquals(1, origin.tileY)
+        assertEquals(0, origin.pixelX)
+        assertEquals(0, origin.pixelY)
+
+        val east256 = tileSample(GeoPoint(0.0, 90.0), 1, 256)
+        assertEquals(1, east256.tileX)
+        assertEquals(128, east256.pixelX)
+        val east512 = tileSample(GeoPoint(0.0, 90.0), 1, 512)
+        assertEquals(1, east512.tileX)
+        assertEquals(256, east512.pixelX)
+    }
+
+    @Test
+    fun tileSampleClampsToTileBounds() {
+        val eastEdge = tileSample(GeoPoint(0.0, 180.0), 1, 512)
+        assertEquals(1, eastEdge.tileX)
+        assertEquals(511, eastEdge.pixelX)
+        val southEdge = tileSample(GeoPoint(-85.05112878, 0.0), 0, 512)
+        assertEquals(0, southEdge.tileY)
+        assertEquals(511, southEdge.pixelY)
+    }
+
+    @Test
+    fun terrainSourcesDeclareTileSizesAndDefaults() {
+        assertEquals(512, StreetViewTerrain.MAPTERHORN.tileSizePx)
+        assertEquals(TerrainEncoding.TERRARIUM, StreetViewTerrain.MAPTERHORN.encoding)
+        assertEquals(256, StreetViewTerrain.AWS.tileSizePx)
+        assertEquals(StreetViewTerrain.MAPTERHORN, StreetViewTerrain.byId(null))
+        assertEquals(StreetViewTerrain.MAPTERHORN, StreetViewTerrain.byId("mapterhorn"))
+        assertEquals(StreetViewTerrain.AWS, StreetViewTerrain.byId("aws_terrarium"))
     }
 
     @Test

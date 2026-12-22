@@ -92,7 +92,7 @@ data class AppSettings(
     val weather: WeatherPreferences = WeatherPreferences(),
     val navigation: NavigationSettings = NavigationSettings(),
     val streetViewImageryId: String = "esri",
-    val streetViewTerrainId: String = "aws_terrarium",
+    val streetViewTerrainId: String = "mapterhorn",
     val streetViewExaggeration: Float = 1.0f,
     val routingProfileId: String = "hiking",
     val defaultMarkerListId: String? = null,

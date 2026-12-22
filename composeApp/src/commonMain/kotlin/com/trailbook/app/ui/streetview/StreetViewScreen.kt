@@ -15,7 +15,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,29 +59,22 @@ fun StreetViewScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableStateOf(0) }
-    var maptilerKey by remember { mutableStateOf(container.secureStore.get(MAPTILER_KEY_STORE) ?: "") }
-    var keyInput by remember { mutableStateOf(maptilerKey) }
 
-    LaunchedEffect(latitude, longitude, imagery.id, terrain.id, maptilerKey, reloadTick) {
+    LaunchedEffect(latitude, longitude, imagery.id, terrain.id, reloadTick) {
         loading = true
         error = null
         data = null
-        if (terrain.requiresApiKey && maptilerKey.isBlank()) {
-            error = "Enter a MapTiler API key below to use MapTiler terrain elevation"
-            loading = false
-        } else {
-            try {
-                data = StreetViewLoader(
-                    container.httpTransport,
-                    container.fileSystem,
-                    container.dataDir + "/streetview-tiles",
-                    container.elevationService,
-                ).load(GeoPoint(latitude, longitude), imagery, terrain, maptilerKey)
-            } catch (e: Exception) {
-                error = e.message ?: "3D view failed to load"
-            }
-            loading = false
+        try {
+            data = StreetViewLoader(
+                container.httpTransport,
+                container.fileSystem,
+                container.dataDir + "/streetview-tiles",
+                container.elevationService,
+            ).load(GeoPoint(latitude, longitude), imagery, terrain)
+        } catch (e: Exception) {
+            error = e.message ?: "3D view failed to load"
         }
+        loading = false
     }
 
     val loaded = data
@@ -189,21 +181,6 @@ fun StreetViewScreen(
                         )
                     }
                 }
-                if (terrain.requiresApiKey) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = keyInput,
-                            onValueChange = { keyInput = it },
-                            label = { Text("MapTiler API key") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = {
-                            maptilerKey = keyInput.trim()
-                            container.secureStore.put(MAPTILER_KEY_STORE, maptilerKey)
-                        }) { Text("Use key") }
-                    }
-                }
                 loaded?.let { loadedData ->
                     val attribution = buildList {
                         add(loadedData.imageryAttribution)
@@ -217,5 +194,3 @@ fun StreetViewScreen(
         }
     }
 }
-
-private const val MAPTILER_KEY_STORE = "streetview_maptiler_key"

@@ -67,7 +67,7 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 - [x] Search by place name (Nominatim) and by coordinates: decimal degrees, degrees-minutes, DMS, UTM; recent searches preserved
 - [x] Selected-location card: coordinate display in configured format, elevation lookup, sunrise/sunset, add marker
 - [x] Map snapshot export: real rendered PNG of visible tiles + tracks/routes/markers, saved via platform share (`MapScreen.exportMapSnapshot`)
-- [x] Street-level 3D view: the selected-location card opens a first-person 3D terrain view (software-rendered in common Kotlin, so Android + iOS + desktop) with 360° drag-look, pitch up/down, pinch zoom and a compass heading; satellite imagery is draped on a terrain-RGB elevation mesh (AWS Terrarium default, MapTiler optional) with an adjustable exaggeration slider
+- [x] Street-level 3D view: the selected-location card opens a first-person 3D terrain view (software-rendered in common Kotlin, so Android + iOS + desktop) with 360° drag-look, pitch up/down, pinch zoom and a compass heading; satellite imagery is draped on a terrain-RGB elevation mesh (Mapterhorn default with 512px Terrarium WebP tiles, AWS Terrarium alternative) with an adjustable exaggeration slider
 - [x] GPS track recording: start/pause/resume/stop/save/discard, 15 activity types, accuracy/distance/interval filtering, session persisted across restarts, foreground service + ongoing notification on Android
 - [x] Track statistics: distance, total/moving time, avg/max/moving-avg speed, elevation profile, gain/loss with smoothing and threshold (`core/stats/StatisticsEngine`)
 - [x] Track details: stats grid, elevation/speed charts, metadata editing, delete, use-as-route, export

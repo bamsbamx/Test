@@ -4,16 +4,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import com.trailbook.core.elevation.ElevationService
 import com.trailbook.core.geo.GeoPoint
-import com.trailbook.core.geo.TileMath
 import com.trailbook.core.net.HttpRequest
 import com.trailbook.core.net.HttpTransport
 import com.trailbook.core.streetview.StreetViewImagery
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.TerrainGrid
 import com.trailbook.core.streetview.streetViewTileUrl
+import com.trailbook.core.streetview.tileSample
 import com.trailbook.platform.AppFileSystem
 import com.trailbook.platform.ImageCodec
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 class StreetViewUnavailableException(message: String) : Exception(message)
@@ -38,7 +37,6 @@ class StreetViewLoader(
         center: GeoPoint,
         imagery: StreetViewImagery,
         terrain: StreetViewTerrain,
-        terrainApiKey: String,
         cols: Int = 33,
         rows: Int = 33,
         spanMeters: Double = 600.0,
@@ -52,7 +50,7 @@ class StreetViewLoader(
             urlPattern = terrain.urlPattern,
             cachePrefix = terrain.id,
             zoom = terrainZoom,
-            apiKey = terrainApiKey,
+            tileSizePx = terrain.tileSizePx,
             points = vertices,
         ) { r, g, b -> terrain.encoding.decode(r, g, b) }
         var heights = FloatArray(sampled.size) { sampled[it]?.toFloat() ?: Float.NaN }
@@ -85,7 +83,7 @@ class StreetViewLoader(
             urlPattern = imagery.urlPattern,
             cachePrefix = imagery.id,
             zoom = imageryZoom,
-            apiKey = "",
+            tileSizePx = imagery.tileSizePx,
             points = cellPoints,
         ) { r, g, b -> 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b }
         val validColors = colors.filterNotNull()
@@ -109,27 +107,24 @@ class StreetViewLoader(
         urlPattern: String,
         cachePrefix: String,
         zoom: Int,
-        apiKey: String,
+        tileSizePx: Int,
         points: List<GeoPoint>,
         decode: (r: Int, g: Int, b: Int) -> T,
     ): List<T?> {
-        val scale = (1 shl zoom) * 256.0
         val byTile = linkedMapOf<Pair<Int, Int>, MutableList<Triple<Int, Int, Int>>>()
         for ((index, point) in points.withIndex()) {
-            val gx = (point.longitude + 180.0) / 360.0 * scale
-            val gy = TileMath.latToTileY(point.latitude, zoom) * 256.0
-            val tx = floor(gx / 256.0).toInt()
-            val ty = floor(gy / 256.0).toInt()
-            val px = (gx - tx * 256.0).toInt().coerceIn(0, 255)
-            val py = (gy - ty * 256.0).toInt().coerceIn(0, 255)
-            byTile.getOrPut(tx to ty) { mutableListOf() }.add(Triple(index, px, py))
+            val sample = tileSample(point, zoom, tileSizePx)
+            byTile.getOrPut(sample.tileX to sample.tileY) { mutableListOf() }
+                .add(Triple(index, sample.pixelX, sample.pixelY))
         }
         val results = MutableList<T?>(points.size) { null }
         for ((tile, samples) in byTile) {
-            val url = streetViewTileUrl(urlPattern, zoom, tile.first, tile.second, apiKey)
-            val bitmap = fetchTile(url, "$cacheDir/${cachePrefix}_${zoom}_${tile.first}_${tile.second}.png") ?: continue
+            val url = streetViewTileUrl(urlPattern, zoom, tile.first, tile.second)
+            val diskPath = "$cacheDir/${cachePrefix}_${zoom}_${tile.first}_${tile.second}.tile"
+            val bitmap = fetchTile(url, diskPath) ?: continue
             val pixels = bitmap.toPixelMap()
             for ((index, px, py) in samples) {
+                if (px >= pixels.width || py >= pixels.height) continue
                 val color = pixels[px, py]
                 results[index] = decode(
                     (color.red * 255).roundToInt().coerceIn(0, 255),

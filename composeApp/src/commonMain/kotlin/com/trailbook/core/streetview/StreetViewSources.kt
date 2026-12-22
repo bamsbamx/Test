@@ -17,6 +17,7 @@ enum class StreetViewImagery(
     val maxZoom: Int,
     val attribution: String,
     val licenseNotice: String? = null,
+    val tileSizePx: Int = 256,
 ) {
     ESRI(
         "esri",
@@ -47,8 +48,17 @@ enum class StreetViewTerrain(
     val encoding: TerrainEncoding,
     val maxZoom: Int,
     val attribution: String,
-    val requiresApiKey: Boolean = false,
+    val tileSizePx: Int = 256,
 ) {
+    MAPTERHORN(
+        "mapterhorn",
+        "Mapterhorn terrain",
+        "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        TerrainEncoding.TERRARIUM,
+        14,
+        "Terrain © Mapterhorn (open data)",
+        tileSizePx = 512,
+    ),
     AWS(
         "aws_terrarium",
         "AWS terrain (Terrarium)",
@@ -57,24 +67,14 @@ enum class StreetViewTerrain(
         15,
         "Terrain © Mapzen / AWS open data",
     ),
-    MAPTILER(
-        "maptiler",
-        "MapTiler terrain RGB",
-        "https://api.maptiler.com/tiles/terrain-rgb/{z}/{x}/{y}.png?key={key}",
-        TerrainEncoding.MAPBOX,
-        14,
-        "Terrain © MapTiler",
-        requiresApiKey = true,
-    ),
     ;
 
     companion object {
-        fun byId(id: String?): StreetViewTerrain = entries.firstOrNull { it.id == id } ?: AWS
+        fun byId(id: String?): StreetViewTerrain = entries.firstOrNull { it.id == id } ?: MAPTERHORN
     }
 }
 
-fun streetViewTileUrl(pattern: String, z: Int, x: Int, y: Int, apiKey: String = ""): String = pattern
+fun streetViewTileUrl(pattern: String, z: Int, x: Int, y: Int): String = pattern
     .replace("{z}", z.toString())
     .replace("{x}", x.toString())
     .replace("{y}", y.toString())
-    .replace("{key}", apiKey)
