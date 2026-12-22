@@ -10,16 +10,22 @@ class ElevationService(private val transport: HttpTransport) {
         elevationFor(listOf(point)).firstOrNull()
 
     suspend fun elevationFor(points: List<GeoPoint>): List<Double?> {
-        if (points.isEmpty()) return emptyList()
-        val coords = points.joinToString("|") { "${it.latitude},${it.longitude}" }
-        val url = "https://api.open-meteo.com/v1/elevation?latitude=${coords.take(900)}"
-        val response = transport.execute(HttpRequest(url))
-        if (!response.isSuccessful) throw HttpTransport.HttpException(response.status, "Elevation request failed: ${response.status}")
-        val text = response.text()
-        val start = text.indexOf('[')
-        val end = text.lastIndexOf(']')
-        if (start < 0 || end <= start) return List(points.size) { null as Double? }
-        val inner = text.substring(start + 1, end)
-        return inner.split(',').map { it.trim().toDoubleOrNull() }
+        val results = mutableListOf<Double?>()
+        for (chunk in points.chunked(50)) {
+            val coords = chunk.joinToString("|") { "${it.latitude},${it.longitude}" }
+            val url = "https://api.open-meteo.com/v1/elevation?latitude=$coords"
+            val response = transport.execute(HttpRequest(url))
+            if (!response.isSuccessful) throw HttpTransport.HttpException(response.status, "Elevation request failed: ${response.status}")
+            val text = response.text()
+            val start = text.indexOf('[')
+            val end = text.lastIndexOf(']')
+            val parsed = if (start < 0 || end <= start) {
+                emptyList()
+            } else {
+                text.substring(start + 1, end).split(',').map { it.trim().toDoubleOrNull() }
+            }
+            results.addAll(List(chunk.size) { parsed.getOrNull(it) })
+        }
+        return results
     }
 }

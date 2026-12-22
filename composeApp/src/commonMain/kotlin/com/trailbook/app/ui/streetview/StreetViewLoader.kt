@@ -32,6 +32,7 @@ class StreetViewLoader(
     private val elevationService: ElevationService,
 ) {
     private val memory = mutableMapOf<String, ImageBitmap>()
+    private val failures = mutableListOf<String>()
 
     suspend fun load(
         center: GeoPoint,
@@ -41,6 +42,7 @@ class StreetViewLoader(
         rows: Int = 33,
         spanMeters: Double = 600.0,
     ): StreetViewData {
+        failures.clear()
         val cellSize = spanMeters / (cols - 1)
         val geometry = TerrainGrid(center, cols, rows, cellSize, FloatArray(cols * rows))
         val vertices = (0 until cols * rows).map { geometry.latLonAt(it % cols, it / cols) }
@@ -60,11 +62,12 @@ class StreetViewLoader(
                 usedFallback = true
                 serviceElevations(vertices)
             } catch (e: Exception) {
+                failures.add("elevation fallback failed: $e")
                 sampled.let { values -> FloatArray(values.size) { values[it]?.toFloat() ?: Float.NaN } }
             }
         }
         val fill = heights.firstOrNull { !it.isNaN() }
-            ?: throw StreetViewUnavailableException("Terrain elevation is unavailable (offline or source failed)")
+            ?: throw StreetViewUnavailableException(unavailableMessage())
         for (i in heights.indices) {
             if (heights[i].isNaN()) heights[i] = fill
         }
@@ -136,6 +139,15 @@ class StreetViewLoader(
         return results
     }
 
+    private fun unavailableMessage(): String {
+        val detail = failures.distinct().take(3).joinToString(" | ")
+        return if (detail.isEmpty()) {
+            "Terrain elevation is unavailable (offline or source failed)"
+        } else {
+            "Terrain elevation is unavailable: $detail"
+        }
+    }
+
     private suspend fun fetchTile(url: String, diskPath: String): ImageBitmap? {
         memory[url]?.let { return it }
         val disk = fileSystem.readBytes(diskPath)
@@ -145,14 +157,23 @@ class StreetViewLoader(
                 memory[url] = bitmap
                 return bitmap
             }
+            failures.add("cached tile could not be decoded")
         }
         val response = try {
             transport.execute(HttpRequest(url, headers = mapOf("User-Agent" to "TrailBook/1.0")))
         } catch (e: Exception) {
+            failures.add("tile request failed: $e")
             return null
         }
-        if (!response.isSuccessful) return null
-        val bitmap = ImageCodec.decode(response.body) ?: return null
+        if (!response.isSuccessful) {
+            failures.add("HTTP ${response.status} for $url")
+            return null
+        }
+        val bitmap = ImageCodec.decode(response.body)
+        if (bitmap == null) {
+            failures.add("tile image could not be decoded: $url")
+            return null
+        }
         try {
             fileSystem.writeBytes(diskPath, response.body)
         } catch (e: Exception) {

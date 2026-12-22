@@ -41,6 +41,8 @@ import com.trailbook.core.streetview.Vec3
 import com.trailbook.core.streetview.cardinalDirection
 import com.trailbook.core.streetview.normalizeDegrees
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StreetViewScreen(
@@ -65,12 +67,14 @@ fun StreetViewScreen(
         error = null
         data = null
         try {
-            data = StreetViewLoader(
-                container.httpTransport,
-                container.fileSystem,
-                container.dataDir + "/streetview-tiles",
-                container.elevationService,
-            ).load(GeoPoint(latitude, longitude), imagery, terrain)
+            data = withContext(Dispatchers.IO) {
+                StreetViewLoader(
+                    container.httpTransport,
+                    container.fileSystem,
+                    container.dataDir + "/streetview-tiles",
+                    container.elevationService,
+                ).load(GeoPoint(latitude, longitude), imagery, terrain)
+            }
         } catch (e: Exception) {
             error = e.message ?: "3D view failed to load"
         }
