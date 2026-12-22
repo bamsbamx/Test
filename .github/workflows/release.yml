@@ -1,0 +1,119 @@
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history, for changelog)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          # Caching is handled explicitly by the actions/cache step below
+          cache-disabled: true
+
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts', '**/*.gradle') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Run tests
+        run: ./gradlew :composeApp:jvmTest --no-daemon --stacktrace
+
+      - name: Build debug APK
+        run: ./gradlew :composeApp:assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK for release
+        run: |
+          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "trailbook-${GITHUB_REF_NAME}-debug.apk"
+          ls -la trailbook-*.apk
+
+      - name: Generate changelog
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PREV_TAG="$(git tag --sort=-creatordate | grep -vx "$TAG" | head -n 1 || true)"
+
+          echo "# ${TAG}" > changelog.md
+          echo >> changelog.md
+
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..${TAG}"
+            echo "## Changes since ${PREV_TAG}" >> changelog.md
+          else
+            RANGE="${TAG}"
+            echo "## Changes" >> changelog.md
+          fi
+          echo >> changelog.md
+
+          subjects() { git log --no-merges --pretty=format:"- %s" "$RANGE"; }
+
+          echo "### Features" >> changelog.md
+          echo >> changelog.md
+          subjects | grep -iE "^- (add|feat|support|implement)" >> changelog.md || echo "- (none)" >> changelog.md
+          echo >> changelog.md
+
+          echo "### Bug fixes" >> changelog.md
+          echo >> changelog.md
+          subjects | grep -iE "^- fix" >> changelog.md || echo "- (none)" >> changelog.md
+          echo >> changelog.md
+
+          echo "### Other changes" >> changelog.md
+          echo >> changelog.md
+          subjects | grep -viE "^- (add|feat|support|implement|fix)" >> changelog.md || echo "- (none)" >> changelog.md
+          echo >> changelog.md
+
+          if [ -n "$PREV_TAG" ]; then
+            echo "**Full changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}" >> changelog.md
+            echo >> changelog.md
+          fi
+
+          echo "--- changelog.md ---"
+          cat changelog.md
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "trailbook-${GITHUB_REF_NAME}-debug.apk" \
+            --title "TrailBook ${GITHUB_REF_NAME}" \
+            --notes-file changelog.md \
+            --verify-tag
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: trailbook-release-apk
+          path: trailbook-*.apk
+          if-no-files-found: error
+
+      - name: Upload test report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-test-report
+          path: composeApp/build/reports/tests/
+          if-no-files-found: ignore
