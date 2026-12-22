@@ -6,19 +6,19 @@ An offline-first outdoor tracking app built with **Kotlin** and **Compose Multip
 
 | Target | Status | Notes |
 |---|---|---|
-| Android (minSdk 26, targetSdk 34) | Built and verified | Debug APK assembles; background recording via foreground service |
-| iOS (x64, arm64, simulator arm64) | Code complete | Compiles into static framework `ComposeApp`; not compiled in this sandbox (no Kotlin/Native toolchain on Linux) |
-| Desktop (JVM) | Built and verified | `./gradlew :composeApp:run`; needs a display + libGL (see limitations) |
+| Android (minSdk 26, targetSdk 36, compileSdk 37) | Built in CI | Debug APK assembles in GitHub Actions; background recording via foreground service |
+| iOS (arm64, simulator arm64) | Code complete | Static framework `ComposeApp`; no iosX64 target (MapLibre Compose has no iosX64 artifact); not compiled in this sandbox |
+| Desktop (JVM) | Compiles | `./gradlew :composeApp:run` on Java 25+; needs a display, libGL, and a Vulkan/OpenGL driver for the MapLibre runtime |
 
 ## Build and test
 
-Requires JDK 17.
+Requires JDK 25.
 
 ```bash
 ./gradlew :composeApp:compileKotlinJvm          # desktop compile
 ./gradlew :composeApp:compileDebugKotlinAndroid # Android compile
 ./gradlew :composeApp:assembleDebug             # Android debug APK -> composeApp/build/outputs/apk/debug/
-./gradlew :composeApp:jvmTest                   # unit tests (84 tests)
+./gradlew :composeApp:jvmTest                   # unit tests (88 tests)
 ```
 
 ## Architecture
@@ -34,8 +34,10 @@ composeApp/src/
                    location, sensors, permissions, notifications, sharing, file picker,
                    image codec, zip, connectivity, feedback (sound/vibration)
     app/           AppContainer (manual DI), settings state, recording session persistence
-    app/ui/        Compose Multiplatform UI (Material 3): map, record, tracks, routes,
+    app/ui/        Compose Multiplatform UI (Material 3): record, tracks, routes,
                    navigation, markers, weather, sensors, account, settings
+    app/ui/map/    MapLibre Compose integration: raster base styles, GeoJSON overlay
+                   sources, elevation grid layers (MapScreen hosts the MaplibreMap)
   androidMain/     Android actuals (Keystore-backed SecureStore, LocationManager, SensorManager,
                    foreground service, SAF document picker, NotificationManager)
   jvmMain/         Desktop actuals (AES-GCM file SecureStore, Swing file chooser, no-op sensors)
@@ -49,7 +51,7 @@ Domain logic (`core/`) has no Compose dependencies; calculations and format pars
 
 ## Offline-first
 
-All tracks, routes, markers, marker lists, and settings are stored locally as JSON files and every CRUD workflow works fully offline. Tile maps use a memory + disk cache. Routing uses OSRM when online and falls back to a straight-line route with a clear notice when offline. Elevation lookup, geocoding search, and weather show explicit "unavailable/offline" states instead of fake data. Recording state is persisted to `recording_session.json` after every change and restored after process restart.
+All tracks, routes, markers, marker lists, and settings are stored locally as JSON files and every CRUD workflow works fully offline. Maps render with MapLibre Compose Multiplatform (raster tile styles; the native engine caches tiles). Routing uses OSRM when online and falls back to a straight-line route with a clear notice when offline. Elevation lookup, geocoding search, and weather show explicit "unavailable/offline" states instead of fake data. Recording state is persisted to `recording_session.json` after every change and restored after process restart.
 
 ## Sync and integrations
 
@@ -59,12 +61,12 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 
 ## Feature checklist
 
-- [x] Interactive 2D map with pan/zoom gestures, tile styles: standard, satellite, terrain, light, dark (`core/prefs/Settings.kt` `MapStyle`, `app/ui/map/`)
+- [x] Interactive 2D map (MapLibre Compose Multiplatform) with pan/pinch gestures, tile styles: standard, satellite, terrain, light, dark (`core/prefs/Settings.kt` `MapStyle`, `app/ui/map/MapStyles.kt`)
 - [x] Map layers: elevation, slope angle, aspect, min/max elevation, flat areas — computed from a real elevation grid (Open-Meteo elevation API); avalanche risk shows an explicit "no free data source" notice
 - [x] Overlays: user location, tracks, routes, markers, weather layer toggle
 - [x] Search by place name (Nominatim) and by coordinates: decimal degrees, degrees-minutes, DMS, UTM; recent searches preserved
 - [x] Selected-location card: coordinate display in configured format, elevation lookup, sunrise/sunset, add marker
-- [x] Map snapshot export: real rendered PNG of visible tiles + tracks/routes/markers, saved via platform share (`MapScreen.exportMapSnapshot`)
+- [x] Map snapshot export: real rendered PNG of the visible map, saved via platform share (`MapSnapshotter` in `MapScreen`)
 - [x] GPS track recording: start/pause/resume/stop/save/discard, 15 activity types, accuracy/distance/interval filtering, session persisted across restarts, foreground service + ongoing notification on Android
 - [x] Track statistics: distance, total/moving time, avg/max/moving-avg speed, elevation profile, gain/loss with smoothing and threshold (`core/stats/StatisticsEngine`)
 - [x] Track details: stats grid, elevation/speed charts, metadata editing, delete, use-as-route, export
@@ -84,8 +86,8 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 
 ## Known limitations
 
-1. **iOS not compiled here** — this Linux sandbox has no Kotlin/Native toolchain. The iOS actuals (Keychain, CoreLocation, CoreMotion, NSURLSession, document picker) are written against the standard platform APIs but were never compiler-verified. What is needed: macOS with Xcode to run `./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64` and an `iosApp` Xcode shell project (not included).
-2. **Desktop runtime needs libGL** — the app compiles and launches but Skia requires `libGL.so.1`, which this headless sandbox cannot install. On a normal desktop with OpenGL it runs via `./gradlew :composeApp:run`.
+1. **iOS not compiled here** — this Linux sandbox has no Kotlin/Native toolchain. The iosX64 target was dropped because MapLibre Compose publishes no iosX64 artifact. The iOS actuals (Keychain, CoreLocation, CoreMotion, NSURLSession, document picker) are written against the standard platform APIs but were never compiler-verified. What is needed: macOS with Xcode to run `./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64` and an `iosApp` Xcode shell project (not included).
+2. **Desktop runtime needs a display and GPU driver** — the app compiles, but Compose/Skia needs `libGL.so.1` and the MapLibre desktop runtime needs a working Vulkan or OpenGL driver; this headless sandbox has neither. On a normal desktop it runs via `./gradlew :composeApp:run` on Java 25+.
 3. **3D map view** — only 2D is implemented; a 3D terrain view would require a terrain tile source (e.g. Terrarium/Mapzen DEM) and 3D mesh rendering.
 4. **Avalanche-risk layer** — no free public avalanche-bulletin API exists; the layer shows an explicit limitation notice instead of fabricated data.
 5. **Downhill-difficulty layer** — no evidence of this layer in the (empty) source repository; ski-piste difficulty would require an OSM piste-map overlay.
@@ -93,3 +95,4 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 7. **Sync server** — the account/sync server URL is user-provided; no reference backend exists in the (empty) source repository. Protocol: `PUT/GET /tracks`, `PUT/GET /markers`, `POST /auth/login` with bearer tokens.
 8. **Purchases** — real store billing (Play Billing / StoreKit) needs store accounts; a test-mode adapter is used instead.
 9. **FIT export** — FIT is import-only (spec-conformant FIT writing is out of scope); export offers GPX/KML/KMZ/TCX/CSV.
+10. **AGP 9 single-module bypass** — AGP 9 no longer allows `com.android.application` together with `org.jetbrains.kotlin.multiplatform` in one module. This project keeps its single-module structure via the `android.builtInKotlin=false` / `android.newDsl=false` gradle properties (deprecated escapes). Long term the Android app should move to its own module (as the MapLibre demo app does).

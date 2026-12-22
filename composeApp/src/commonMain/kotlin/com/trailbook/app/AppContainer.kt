@@ -139,7 +139,7 @@ class AppContainer(
 }
 
 object SystemTime {
-    fun now(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+    fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 }
 
 object Ids {
