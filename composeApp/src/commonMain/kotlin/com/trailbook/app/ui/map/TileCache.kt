@@ -9,6 +9,7 @@ import com.trailbook.platform.AppFileSystem
 import com.trailbook.platform.ImageCodec
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.pow
 
 class TileCache(
     private val transport: HttpTransport,
@@ -83,25 +84,59 @@ data class MapProjection(
     val widthPx: Float,
     val heightPx: Float,
 ) {
-    private val z = camera.zoomInt
-    private val centerTileX = TileMath.lonToTileX(camera.centerLon, z)
-    private val centerTileY = TileMath.latToTileY(camera.centerLat, z)
-    private val scale = (1 shl z) * 256f
-
-    val centerOffsetX = widthPx / 2f - (centerTileX * 256f).toFloat()
-    val centerOffsetY = heightPx / 2f - (centerTileY * 256f).toFloat()
+    val z: Int = camera.zoomInt
+    val tileScale: Float = 2.0.pow(camera.zoom - z).toFloat()
+    val centerTileX: Double = TileMath.lonToTileX(camera.centerLon, z)
+    val centerTileY: Double = TileMath.latToTileY(camera.centerLat, z)
 
     fun project(lat: Double, lon: Double): androidx.compose.ui.geometry.Offset {
-        val tx = (TileMath.lonToTileX(lon, z) * 256f).toFloat() + centerOffsetX
-        val ty = (TileMath.latToTileY(lat, z) * 256f).toFloat() + centerOffsetY
-        return androidx.compose.ui.geometry.Offset(tx, ty)
+        val dx = (TileMath.lonToTileX(lon, z) - centerTileX) * TileMath.TILE_SIZE * tileScale
+        val dy = (TileMath.latToTileY(lat, z) - centerTileY) * TileMath.TILE_SIZE * tileScale
+        return androidx.compose.ui.geometry.Offset(
+            widthPx / 2f + dx.toFloat(),
+            heightPx / 2f + dy.toFloat(),
+        )
     }
 
     fun unproject(x: Float, y: Float): Pair<Double, Double> {
-        val tileX = ((x - centerOffsetX) / 256f).toDouble()
-        val tileY = ((y - centerOffsetY) / 256f).toDouble()
-        return TileMath.tileXToLon(tileX, z) to TileMath.tileYToLat(tileY, z)
+        val tileX = (x - widthPx / 2f) / tileScale / TileMath.TILE_SIZE + centerTileX
+        val tileY = (y - heightPx / 2f) / tileScale / TileMath.TILE_SIZE + centerTileY
+        return TileMath.tileYToLat(tileY, z) to TileMath.tileXToLon(tileX, z)
     }
 
-    fun metersPerPixel(lat: Double): Double = TileMath.metersPerPixel(lat, z)
+    fun metersPerPixel(lat: Double): Double = TileMath.metersPerPixel(lat, z) / tileScale
+
+    fun visibleTileXRange(): IntRange {
+        val tilePx = TileMath.TILE_SIZE * tileScale
+        val x0 = kotlin.math.floor(centerTileX - (widthPx / 2f) / tilePx).toInt()
+        val x1 = kotlin.math.ceil(centerTileX + (widthPx / 2f) / tilePx).toInt()
+        return x0..x1
+    }
+
+    fun visibleTileYRange(): IntRange {
+        val tilePx = TileMath.TILE_SIZE * tileScale
+        val y0 = kotlin.math.floor(centerTileY - (heightPx / 2f) / tilePx).toInt()
+        val y1 = kotlin.math.ceil(centerTileY + (heightPx / 2f) / tilePx).toInt()
+        return y0..y1
+    }
+
+    fun tileDest(tx: Int, ty: Int): TileDest {
+        val tilePx = TileMath.TILE_SIZE * tileScale
+        val left = kotlin.math.floor(widthPx / 2f + ((tx - centerTileX) * tilePx).toFloat()).toInt()
+        val top = kotlin.math.floor(heightPx / 2f + ((ty - centerTileY) * tilePx).toFloat()).toInt()
+        val right = kotlin.math.ceil(widthPx / 2f + ((tx + 1 - centerTileX) * tilePx).toFloat()).toInt()
+        val bottom = kotlin.math.ceil(heightPx / 2f + ((ty + 1 - centerTileY) * tilePx).toFloat()).toInt()
+        return TileDest(
+            offset = androidx.compose.ui.unit.IntOffset(left, top),
+            size = androidx.compose.ui.unit.IntSize(
+                (right - left).coerceAtLeast(1),
+                (bottom - top).coerceAtLeast(1),
+            ),
+        )
+    }
 }
+
+data class TileDest(
+    val offset: androidx.compose.ui.unit.IntOffset,
+    val size: androidx.compose.ui.unit.IntSize,
+)
