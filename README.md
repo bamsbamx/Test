@@ -34,8 +34,10 @@ composeApp/src/
                    location, sensors, permissions, notifications, sharing, file picker,
                    image codec, zip, connectivity, feedback (sound/vibration)
     app/           AppContainer (manual DI), settings state, recording session persistence
-    app/ui/        Compose Multiplatform UI (Material 3): map, record, tracks, routes,
-                   navigation, markers, weather, sensors, account, settings
+    app/ui/        Compose Multiplatform UI (Material 3): map, streetview 3D, record, tracks,
+                   routes, navigation, markers, weather, sensors, account, settings
+    core/streetview/ first-person 3D math: ENU projection, camera, terrain grid, scene renderer,
+                   terrain-RGB decoders, imagery/terrain source definitions
   androidMain/     Android actuals (Keystore-backed SecureStore, LocationManager, SensorManager,
                    foreground service, SAF document picker, NotificationManager)
   jvmMain/         Desktop actuals (AES-GCM file SecureStore, Swing file chooser, no-op sensors)
@@ -65,6 +67,7 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 - [x] Search by place name (Nominatim) and by coordinates: decimal degrees, degrees-minutes, DMS, UTM; recent searches preserved
 - [x] Selected-location card: coordinate display in configured format, elevation lookup, sunrise/sunset, add marker
 - [x] Map snapshot export: real rendered PNG of visible tiles + tracks/routes/markers, saved via platform share (`MapScreen.exportMapSnapshot`)
+- [x] Street-level 3D view: the selected-location card opens a first-person 3D terrain view (software-rendered in common Kotlin, so Android + iOS + desktop) with 360° drag-look, pitch up/down, pinch zoom and a compass heading; satellite imagery is texture-mapped onto a terrain-RGB elevation mesh (Mapterhorn default with 512px Terrarium WebP tiles, AWS Terrarium alternative) with adjustable exaggeration, rendering distance and camera height; tiles load progressively nearest-first in parallel batches with the grid size bounded for large rendering distances
 - [x] GPS track recording: start/pause/resume/stop/save/discard, 15 activity types, accuracy/distance/interval filtering, session persisted across restarts, foreground service + ongoing notification on Android
 - [x] Track statistics: distance, total/moving time, avg/max/moving-avg speed, elevation profile, gain/loss with smoothing and threshold (`core/stats/StatisticsEngine`)
 - [x] Track details: stats grid, elevation/speed charts, metadata editing, delete, use-as-route, export
@@ -86,7 +89,7 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 
 1. **iOS not compiled here** — this Linux sandbox has no Kotlin/Native toolchain. The iOS actuals (Keychain, CoreLocation, CoreMotion, NSURLSession, document picker) are written against the standard platform APIs but were never compiler-verified. What is needed: macOS with Xcode to run `./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64` and an `iosApp` Xcode shell project (not included).
 2. **Desktop runtime needs libGL** — the app compiles and launches but Skia requires `libGL.so.1`, which this headless sandbox cannot install. On a normal desktop with OpenGL it runs via `./gradlew :composeApp:run`.
-3. **3D map view** — only 2D is implemented; a 3D terrain view would require a terrain tile source (e.g. Terrarium/Mapzen DEM) and 3D mesh rendering.
+3. **Free-fly 3D map** — the 2D map and the street-level 3D view are implemented; a free-fly 3D map mode would need a larger rendered area and higher mesh resolution. Direct use of Google tile endpoints in the 3D view is offered only as a licensed option — the default imagery source is Esri.
 4. **Avalanche-risk layer** — no free public avalanche-bulletin API exists; the layer shows an explicit limitation notice instead of fabricated data.
 5. **Downhill-difficulty layer** — no evidence of this layer in the (empty) source repository; ski-piste difficulty would require an OSM piste-map overlay.
 6. **Suunto integration** — requires OAuth client credentials registered with Suunto; without them the connect flow reports "not configured". No success is claimed.

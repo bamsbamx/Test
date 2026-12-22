@@ -37,7 +37,9 @@ import com.trailbook.core.model.RoutePoint
 import com.trailbook.core.model.RoutingProfile
 import com.trailbook.core.routing.RoutingService
 import com.trailbook.core.routing.RoutingUnavailableException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RoutesScreen(container: AppContainer, onFollowRoute: (String) -> Unit) {
@@ -169,7 +171,7 @@ private fun RoutePlanner(container: AppContainer, onSaved: () -> Unit) {
             scope.launch {
                 planningState = "Contacting routing service..."
                 try {
-                    val result = container.routingService.route(waypoints, profile)
+                    val result = withContext(Dispatchers.IO) { container.routingService.route(waypoints, profile) }
                     container.routeRepository.save(
                         Route(
                             id = com.trailbook.app.Ids.next(),

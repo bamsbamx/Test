@@ -29,7 +29,9 @@ import com.trailbook.app.AppContainer
 import com.trailbook.core.geo.CoordinateDisplayFormat
 import com.trailbook.core.prefs.MapStyle
 import com.trailbook.core.prefs.UnitsSystem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(container: AppContainer) {
@@ -158,7 +160,7 @@ fun SettingsScreen(container: AppContainer) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 scope.launch {
-                    when (val result = container.suuntoService.connect(suuntoUser, suuntoPassword)) {
+                    when (val result = withContext(Dispatchers.IO) { container.suuntoService.connect(suuntoUser, suuntoPassword) }) {
                         is com.trailbook.core.sync.SuuntoResult.Connected -> message = "Suunto connected"
                         com.trailbook.core.sync.SuuntoResult.NotConfigured -> message = "Enter username and password"
                         is com.trailbook.core.sync.SuuntoResult.Failed -> message = result.message

@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.trailbook.app.AppContainer
 import com.trailbook.app.SystemTime
+import com.trailbook.app.ui.streetview.StreetViewScreen
 import com.trailbook.app.ui.map.ElevationGrid
 import com.trailbook.app.ui.map.MapCanvas
 import com.trailbook.app.ui.map.MapCanvasState
@@ -51,8 +52,10 @@ import com.trailbook.core.model.Marker
 import com.trailbook.core.model.TrackPoint
 import com.trailbook.core.prefs.MapLayer
 import com.trailbook.core.search.SearchResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MapScreen(container: AppContainer) {
@@ -74,6 +77,7 @@ fun MapScreen(container: AppContainer) {
     var sunTimes by remember { mutableStateOf<com.trailbook.core.geo.SunTimes?>(null) }
     var lookupJob by remember { mutableStateOf<Job?>(null) }
     var snapshotMessage by remember { mutableStateOf<String?>(null) }
+    var showStreetView by remember { mutableStateOf(false) }
 
     mapState.style = settings.mapStyle
 
@@ -103,7 +107,7 @@ fun MapScreen(container: AppContainer) {
                 lookupJob?.cancel()
                 lookupJob = scope.launch {
                     elevationLookup = try {
-                        container.elevationService.elevationAt(GeoPoint(lat, lon))
+                        withContext(Dispatchers.IO) { container.elevationService.elevationAt(GeoPoint(lat, lon)) }
                     } catch (e: Exception) {
                         null
                     }
@@ -111,7 +115,9 @@ fun MapScreen(container: AppContainer) {
                 if (settings.enabledLayers.isNotEmpty()) {
                     lookupJob?.invokeOnCompletion {
                         scope.launch {
-                            elevationGrid = loadElevationGrid(container, lat, lon, mapState.camera.zoomInt, settings.enabledLayers.first())
+                            elevationGrid = withContext(Dispatchers.IO) {
+                                loadElevationGrid(container, lat, lon, mapState.camera.zoomInt, settings.enabledLayers.first())
+                            }
                         }
                     }
                 }
@@ -159,7 +165,7 @@ fun MapScreen(container: AppContainer) {
                             searching = true
                             searchStatus = null
                             scope.launch {
-                                when (val result = container.geocodingService.search(searchQuery)) {
+                                when (val result = withContext(Dispatchers.IO) { container.geocodingService.search(searchQuery) }) {
                                     is SearchResult.Places -> {
                                         searchResults = result.results
                                         if (result.results.isEmpty()) searchStatus = "No results"
@@ -284,7 +290,14 @@ fun MapScreen(container: AppContainer) {
                             container.markerRepository.save(marker)
                             snapshotMessage = "Marker saved"
                         }) { Text("Add marker") }
-                        TextButton(onClick = { scope.launch { snapshotMessage = exportMapSnapshot(container, mapState, tracks, routes, markers) } }) {
+                        TextButton(onClick = { showStreetView = true }) { Text("3D view") }
+                        TextButton(onClick = {
+                            scope.launch {
+                                snapshotMessage = withContext(Dispatchers.IO) {
+                                    exportMapSnapshot(container, mapState, tracks, routes, markers)
+                                }
+                            }
+                        }) {
                             Text("Snapshot")
                         }
                     }
@@ -292,6 +305,18 @@ fun MapScreen(container: AppContainer) {
                         Text(snapshotMessage!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+        }
+
+        if (showStreetView) {
+            selectedPoint?.let { point ->
+                StreetViewScreen(
+                    container = container,
+                    latitude = point.latitude,
+                    longitude = point.longitude,
+                    onClose = { showStreetView = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }

@@ -33,7 +33,9 @@ import com.trailbook.core.format.UnitFormatter
 import com.trailbook.core.model.WeatherCodes
 import com.trailbook.core.model.WeatherLocation
 import com.trailbook.core.weather.WeatherService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.toLocalDateTime
 
 @Composable
@@ -78,9 +80,11 @@ fun WeatherScreen(container: AppContainer) {
             error = null
             scope.launch {
                 try {
-                    forecast = container.weatherService.forecast(
-                        WeatherLocation(lat, lon, alt), settings.weather.modelId
-                    )
+                    forecast = withContext(Dispatchers.IO) {
+                        container.weatherService.forecast(
+                            WeatherLocation(lat, lon, alt), settings.weather.modelId
+                        )
+                    }
                 } catch (e: Exception) {
                     error = "Forecast unavailable: ${e.message}"
                 }

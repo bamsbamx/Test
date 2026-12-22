@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.trailbook.app.AppContainer
 import com.trailbook.core.sync.AccountService
 import com.trailbook.core.sync.SyncOutcome
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AccountScreen(container: AppContainer) {
@@ -50,7 +52,7 @@ fun AccountScreen(container: AppContainer) {
             OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = {
                 scope.launch {
-                    when (val result = container.accountService.signIn(server, email, password)) {
+                    when (val result = withContext(Dispatchers.IO) { container.accountService.signIn(server, email, password) }) {
                         is com.trailbook.core.sync.AuthResult.Success -> {
                             signedIn = true
                             profileName = result.session.profile.displayName
@@ -77,7 +79,7 @@ fun AccountScreen(container: AppContainer) {
             )
             Button(onClick = {
                 scope.launch {
-                    when (val outcome = container.syncEngine.sync()) {
+                    when (val outcome = withContext(Dispatchers.IO) { container.syncEngine.sync() }) {
                         is SyncOutcome.Success -> {
                             val s = outcome.state
                             message = "Sync done: ${s.uploadedTracks} tracks up, ${s.downloadedTracks} down, " +

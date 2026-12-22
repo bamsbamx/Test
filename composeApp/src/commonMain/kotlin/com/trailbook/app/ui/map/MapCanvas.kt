@@ -28,6 +28,7 @@ import com.trailbook.core.model.TrackPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MapCanvasState(
     val cache: TileCache,
@@ -107,7 +108,7 @@ fun MapCanvas(
                     val txCapture = tx
                     val tyCapture = ty
                     scope.launch {
-                        val loaded = state.cache.tile(state.style, z, txCapture, tyCapture)
+                        val loaded = withContext(Dispatchers.IO) { state.cache.tile(state.style, z, txCapture, tyCapture) }
                         if (loaded != null) state.tiles[key] = loaded
                         else requestedTiles.remove(key)
                     }

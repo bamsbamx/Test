@@ -1,5 +1,7 @@
 package com.trailbook.core.prefs
 
+import com.trailbook.core.streetview.StreetViewImagery
+import com.trailbook.core.streetview.StreetViewTerrain
 import kotlinx.serialization.Serializable
 
 enum class UnitsSystem(val id: String, val label: String) {
@@ -89,6 +91,11 @@ data class AppSettings(
     val chart: ChartSettings = ChartSettings(),
     val weather: WeatherPreferences = WeatherPreferences(),
     val navigation: NavigationSettings = NavigationSettings(),
+    val streetViewImageryId: String = "esri",
+    val streetViewTerrainId: String = "mapterhorn",
+    val streetViewExaggeration: Float = 1.0f,
+    val streetViewRenderDistanceMeters: Float = 500.0f,
+    val streetViewEyeHeightMeters: Float = 1.7f,
     val routingProfileId: String = "hiking",
     val defaultMarkerListId: String? = null,
     val recentSearches: List<String> = emptyList(),
@@ -101,4 +108,6 @@ data class AppSettings(
         get() = com.trailbook.core.geo.CoordinateDisplayFormat.byId(coordinateFormatId)
     val routingProfile: com.trailbook.core.model.RoutingProfile
         get() = com.trailbook.core.model.RoutingProfile.byId(routingProfileId)
+    val streetViewImagery: StreetViewImagery get() = StreetViewImagery.byId(streetViewImageryId)
+    val streetViewTerrain: StreetViewTerrain get() = StreetViewTerrain.byId(streetViewTerrainId)
 }
