@@ -55,7 +55,7 @@ enum class StreetViewTerrain(
         "Mapterhorn terrain",
         "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
         TerrainEncoding.TERRARIUM,
-        14,
+        17,
         "Terrain © Mapterhorn (open data)",
         tileSizePx = 512,
     ),
@@ -73,6 +73,18 @@ enum class StreetViewTerrain(
         fun byId(id: String?): StreetViewTerrain = entries.firstOrNull { it.id == id } ?: MAPTERHORN
     }
 }
+
+fun terrainZoomForDistance(halfSpanMeters: Double, maxZoom: Int): Int = when {
+    halfSpanMeters > 1500.0 -> 14
+    halfSpanMeters > 700.0 -> 15
+    else -> 16
+}.coerceAtMost(maxZoom)
+
+fun imageryZoomForDistance(halfSpanMeters: Double, maxZoom: Int): Int = when {
+    halfSpanMeters > 1500.0 -> 15
+    halfSpanMeters > 700.0 -> 16
+    else -> 17
+}.coerceAtMost(maxZoom)
 
 fun streetViewTileUrl(pattern: String, z: Int, x: Int, y: Int): String = pattern
     .replace("{z}", z.toString())

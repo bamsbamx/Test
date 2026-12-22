@@ -36,7 +36,6 @@ import com.trailbook.core.geo.CoordinateFormat
 import com.trailbook.core.geo.GeoPoint
 import com.trailbook.core.streetview.Camera3D
 import com.trailbook.core.streetview.StreetViewImagery
-import com.trailbook.core.streetview.StreetViewRenderer
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.Vec3
 import com.trailbook.core.streetview.cardinalDirection
@@ -68,8 +67,10 @@ fun StreetViewScreen(
     val scope = rememberCoroutineScope()
     var interacting by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    var renderDistance by remember { mutableStateOf(settings.streetViewRenderDistanceMeters) }
+    var loadedDistance by remember { mutableStateOf(settings.streetViewRenderDistanceMeters) }
 
-    LaunchedEffect(latitude, longitude, imagery.id, terrain.id, reloadTick) {
+    LaunchedEffect(latitude, longitude, imagery.id, terrain.id, loadedDistance, reloadTick) {
         loading = true
         error = null
         data = null
@@ -80,7 +81,7 @@ fun StreetViewScreen(
                     container.fileSystem,
                     container.dataDir + "/streetview-tiles",
                     container.elevationService,
-                ).load(GeoPoint(latitude, longitude), imagery, terrain)
+                ).load(GeoPoint(latitude, longitude), imagery, terrain, halfSpanMeters = loadedDistance.toDouble())
             }
         } catch (e: Exception) {
             error = e.message ?: "3D view failed to load"
@@ -90,8 +91,9 @@ fun StreetViewScreen(
 
     val loaded = data
     val baseElevation = loaded?.grid?.centerHeightMeters() ?: 0.0
+    val eyeHeight = settings.streetViewEyeHeightMeters.coerceIn(0.5f, 100.0f).toDouble()
     val renderCamera = camera.copy(
-        eye = Vec3(0.0, 0.0, baseElevation + StreetViewRenderer.EYE_HEIGHT_M)
+        eye = Vec3(0.0, 0.0, baseElevation + eyeHeight)
     )
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -173,6 +175,32 @@ fun StreetViewScreen(
                     onValueChange = { value -> container.updateSettings { s -> s.copy(streetViewExaggeration = value) } },
                     valueRange = 0.2f..3.0f,
                     steps = 13,
+                )
+                Text(
+                    "Rendering distance: ${NumFormat.fixed(renderDistance.toDouble(), 0)} m",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Slider(
+                    value = renderDistance,
+                    onValueChange = { value ->
+                        renderDistance = value
+                        container.updateSettings { s -> s.copy(streetViewRenderDistanceMeters = value) }
+                    },
+                    onValueChangeFinished = { loadedDistance = renderDistance },
+                    valueRange = 100f..2000f,
+                    steps = 18,
+                )
+                Text(
+                    "Camera height above ground: ${NumFormat.fixed(settings.streetViewEyeHeightMeters.toDouble(), 1)} m",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Slider(
+                    value = settings.streetViewEyeHeightMeters.coerceIn(0.5f, 100.0f),
+                    onValueChange = { value -> container.updateSettings { s -> s.copy(streetViewEyeHeightMeters = value) } },
+                    valueRange = 0.5f..100f,
+                    steps = 198,
                 )
                 Text("Satellite imagery", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

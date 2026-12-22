@@ -10,7 +10,9 @@ import com.trailbook.core.streetview.StreetViewImagery
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.TerrainGrid
 import com.trailbook.core.streetview.gradedAxis
+import com.trailbook.core.streetview.imageryZoomForDistance
 import com.trailbook.core.streetview.streetViewTileUrl
+import com.trailbook.core.streetview.terrainZoomForDistance
 import com.trailbook.core.streetview.tileSample
 import com.trailbook.platform.AppFileSystem
 import com.trailbook.platform.ImageCodec
@@ -51,7 +53,7 @@ class StreetViewLoader(
         val geometry = TerrainGrid(center, cols, rows, eastAxis, northAxis, FloatArray(cols * rows))
         val vertices = (0 until cols * rows).map { geometry.latLonAt(it % cols, it / cols) }
 
-        val terrainZoom = 16.coerceAtMost(terrain.maxZoom)
+        val terrainZoom = terrainZoomForDistance(halfSpanMeters, terrain.maxZoom)
         val sampled = sampleTiles(
             urlPattern = terrain.urlPattern,
             cachePrefix = terrain.id,
@@ -85,7 +87,7 @@ class StreetViewLoader(
             val se = geometry.latLonAt(col + 1, row + 1)
             GeoPoint((nw.latitude + se.latitude) / 2.0, (nw.longitude + se.longitude) / 2.0)
         }
-        val imageryZoom = 17.coerceAtMost(imagery.maxZoom)
+        val imageryZoom = imageryZoomForDistance(halfSpanMeters, imagery.maxZoom)
         val colors = sampleTiles(
             urlPattern = imagery.urlPattern,
             cachePrefix = imagery.id,

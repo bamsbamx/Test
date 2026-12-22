@@ -94,6 +94,8 @@ data class AppSettings(
     val streetViewImageryId: String = "esri",
     val streetViewTerrainId: String = "mapterhorn",
     val streetViewExaggeration: Float = 1.0f,
+    val streetViewRenderDistanceMeters: Float = 500.0f,
+    val streetViewEyeHeightMeters: Float = 1.7f,
     val routingProfileId: String = "hiking",
     val defaultMarkerListId: String? = null,
     val recentSearches: List<String> = emptyList(),

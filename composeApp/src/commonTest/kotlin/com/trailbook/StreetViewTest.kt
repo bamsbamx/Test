@@ -11,7 +11,9 @@ import com.trailbook.core.streetview.StreetViewRenderer
 import com.trailbook.core.streetview.StreetViewTerrain
 import com.trailbook.core.streetview.cardinalDirection
 import com.trailbook.core.streetview.gradedAxis
+import com.trailbook.core.streetview.imageryZoomForDistance
 import com.trailbook.core.streetview.normalizeDegrees
+import com.trailbook.core.streetview.terrainZoomForDistance
 import com.trailbook.core.streetview.tileSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -210,6 +212,18 @@ class StreetViewTest {
         assertEquals(16, full.size)
         val coarse = StreetViewRenderer.buildScene(grid, null, camera, 800.0, 600.0, 1.0, stride = 2)
         assertEquals(4, coarse.size)
+    }
+
+    @Test
+    fun zoomSelectionScalesWithRenderingDistance() {
+        assertEquals(16, terrainZoomForDistance(500.0, 17))
+        assertEquals(15, terrainZoomForDistance(1000.0, 17))
+        assertEquals(14, terrainZoomForDistance(2000.0, 17))
+        assertEquals(15, terrainZoomForDistance(500.0, 15))
+        assertEquals(17, imageryZoomForDistance(500.0, 19))
+        assertEquals(16, imageryZoomForDistance(1000.0, 19))
+        assertEquals(15, imageryZoomForDistance(2000.0, 19))
+        assertEquals(16, imageryZoomForDistance(500.0, 16))
     }
 
     @Test
