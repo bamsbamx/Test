@@ -5,16 +5,27 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("org.jetbrains.compose")
-    id("com.android.application")
+    id("com.android.kotlin.multiplatform.library")
     id("org.maplibre.compose")
 }
 
 kotlin {
     jvmToolchain(25)
 
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    android {
+        namespace = "com.trailbook.app"
+        minSdk = 26
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
+        compilations.configureEach {
+            compileTaskProvider.configure {
+                compilerOptions {
+                    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+                }
+            }
         }
     }
 
@@ -61,25 +72,6 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
             runtimeOnly(maplibreCompose.desktopRuntime.currentOs)
         }
-    }
-}
-
-android {
-    namespace = "com.trailbook.app"
-    compileSdk = 37
-    defaultConfig {
-        applicationId = "com.trailbook.app"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    packaging {
-        resources.excludes.add("META-INF/*")
     }
 }
 

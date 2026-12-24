@@ -40,6 +40,8 @@ composeApp/src/
                    sources, elevation grid layers (MapScreen hosts the MaplibreMap)
   androidMain/     Android actuals (Keystore-backed SecureStore, LocationManager, SensorManager,
                    foreground service, SAF document picker, NotificationManager)
+androidApp/        Android application module (com.android.application): manifest, MainActivity,
+                   launcher resources; depends on the composeApp KMP library module
   jvmMain/         Desktop actuals (AES-GCM file SecureStore, Swing file chooser, no-op sensors)
   iosMain/         iOS actuals (Keychain SecureStore, CLLocationManager, CoreMotion,
                    NSURLSession, UIDocumentPicker, UIActivityViewController, UNUserNotificationCenter)
@@ -95,4 +97,4 @@ All tracks, routes, markers, marker lists, and settings are stored locally as JS
 7. **Sync server** — the account/sync server URL is user-provided; no reference backend exists in the (empty) source repository. Protocol: `PUT/GET /tracks`, `PUT/GET /markers`, `POST /auth/login` with bearer tokens.
 8. **Purchases** — real store billing (Play Billing / StoreKit) needs store accounts; a test-mode adapter is used instead.
 9. **FIT export** — FIT is import-only (spec-conformant FIT writing is out of scope); export offers GPX/KML/KMZ/TCX/CSV.
-10. **AGP 9 single-module bypass** — AGP 9 no longer allows `com.android.application` together with `org.jetbrains.kotlin.multiplatform` in one module. This project keeps its single-module structure via the `android.builtInKotlin=false` / `android.newDsl=false` gradle properties (deprecated escapes). Long term the Android app should move to its own module (as the MapLibre demo app does).
+10. **Android module split** — AGP 9 requires the Android app to live in its own module: `composeApp` is a KMP library module using `com.android.kotlin.multiplatform.library`, and `androidApp` is the `com.android.application` module (compileSdk 37.2).

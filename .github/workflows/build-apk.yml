@@ -41,13 +41,13 @@ jobs:
         run: ./gradlew :composeApp:jvmTest --no-daemon --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew :composeApp:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: trailbook-debug-apk
-          path: composeApp/build/outputs/apk/debug/*.apk
+          path: androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload test report (on failure)
