@@ -32,13 +32,10 @@ class MainActivity : ComponentActivity() {
                 if (resultCode == RESULT_OK) data?.data else null, this
             )
             7002 -> com.trailbook.platform.FileRequestRegistry.onSaveResult(
-                if (resultCode == RESULT_OK) data?.data else null, this, pendingSaveContent
+                if (resultCode == RESULT_OK) data?.data else null, this,
+                com.trailbook.platform.PendingSaveContent.content
             )
         }
-    }
-
-    companion object {
-        var pendingSaveContent: ByteArray = ByteArray(0)
     }
 
     override fun onDestroy() {

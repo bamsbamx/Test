@@ -13,7 +13,7 @@ kotlin {
     jvmToolchain(25)
 
     android {
-        namespace = "com.trailbook.app"
+        namespace = "com.trailbook.lib"
         minSdk = 26
         compileSdk {
             version = release(37) {
