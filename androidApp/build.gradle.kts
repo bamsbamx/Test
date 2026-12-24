@@ -28,4 +28,5 @@ android {
 dependencies {
     implementation(project(":composeApp"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("com.github.skydoves:snitcher:1.1.0")
 }
