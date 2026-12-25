@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TrailBook"
 include(":composeApp")
+include(":androidApp")

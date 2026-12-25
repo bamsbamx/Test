@@ -8,6 +8,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+object PendingSaveContent {
+    var content: ByteArray = ByteArray(0)
+}
+
 object FileRequestRegistry {
     private var openCallback: ((PickedFile?) -> Unit)? = null
     private var saveCallback: ((Boolean) -> Unit)? = null
@@ -63,7 +67,7 @@ object FileRequestRegistry {
     fun launchSave(activity: Activity, defaultName: String, content: ByteArray, callback: (Boolean) -> Unit): Boolean {
         saveCallback = callback
         return try {
-            com.trailbook.MainActivity.pendingSaveContent = content
+            PendingSaveContent.content = content
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/octet-stream"

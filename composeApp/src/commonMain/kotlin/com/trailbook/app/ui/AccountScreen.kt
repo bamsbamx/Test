@@ -72,7 +72,7 @@ fun AccountScreen(container: AppContainer) {
         } else {
             Text("Signed in as $profileName", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Last sync: " + (syncState.lastSyncAt?.let { kotlinx.datetime.Instant.fromEpochMilliseconds(it).toString() } ?: "never"),
+                "Last sync: " + (syncState.lastSyncAt?.let { kotlin.time.Instant.fromEpochMilliseconds(it).toString() } ?: "never"),
                 style = MaterialTheme.typography.bodySmall,
             )
             Button(onClick = {
